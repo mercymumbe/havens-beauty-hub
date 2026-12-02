@@ -73,6 +73,7 @@ export default function Navbar() {
             >
               GET STARTED
             </a>
+            
           </div>
         </div>
       )}
