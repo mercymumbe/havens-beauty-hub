@@ -1,4 +1,5 @@
 
+import CallToAction from "../components/CallToAction"
 import DashboardPreview from "../components/DashboardPreview"
 import Features from "../components/Features"
 import Hero from "../components/Hero"
@@ -13,6 +14,7 @@ function LandingPage() {
     <Features/>
    <DashboardPreview/> 
    <HowItWorks/>
+   <CallToAction/>
   </>
     
   )
