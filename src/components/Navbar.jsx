@@ -2,28 +2,32 @@
 import { useState } from "react";
 import { Menu, X, Sparkles } from "lucide-react";
 
-export default function Navbar() {
+function Navbar() {
   const [open, setOpen] = useState(false);
 
   const links = [
     { label: "Home", href: "#home" },
     { label: "Features", href: "#features" },
     { label: "About", href: "#about" },
-    {label: "Contact Us", href:"#contact"}
+    { label: "Contact Us", href: "#contact" },
   ];
 
   return (
     <header className="sticky top-0 z-50 border-b border-purple-100 bg-white/95 backdrop-blur">
       <nav className="mx-auto flex max-w-7xl items-center justify-between px-5 py-4 lg:px-8">
+
+        {/* Logo */}
         <a href="#home" className="flex items-center gap-2">
           <span className="rounded-lg bg-[#32104F] p-2 text-[#D6A84F]">
             <Sparkles size={20} />
           </span>
+
           <span className="text-sm font-bold tracking-wide text-[#32104F]">
             HAVENS BEAUTY HUB
           </span>
         </a>
 
+        {/* Desktop Navigation */}
         <div className="hidden items-center gap-8 md:flex">
           {links.map((link) => (
             <a
@@ -43,6 +47,7 @@ export default function Navbar() {
           </a>
         </div>
 
+        {/* Mobile Menu Button */}
         <button
           onClick={() => setOpen(!open)}
           className="text-[#32104F] md:hidden"
@@ -53,6 +58,7 @@ export default function Navbar() {
         </button>
       </nav>
 
+      {/* Mobile Navigation */}
       {open && (
         <div className="border-t border-purple-100 bg-white px-5 py-5 md:hidden">
           <div className="flex flex-col gap-5">
@@ -61,22 +67,24 @@ export default function Navbar() {
                 key={link.label}
                 href={link.href}
                 onClick={() => setOpen(false)}
-                className="text-sm font-medium"
+                className="text-sm font-medium text-[#32104F] transition hover:text-[#A855C9]"
               >
                 {link.label}
               </a>
             ))}
+
             <a
               href="/login"
               onClick={() => setOpen(false)}
-              className="rounded-full bg-purple-900 px-5 py-3 text-center text-sm font-semibold text-white"
+              className="rounded-full bg-[#6D28A8] px-5 py-3 text-center text-sm font-semibold text-white transition hover:bg-[#32104F]"
             >
               GET STARTED
             </a>
-            
           </div>
         </div>
       )}
     </header>
   );
 }
+
+export default Navbar;
