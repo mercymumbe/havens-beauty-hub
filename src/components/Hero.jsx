@@ -1,5 +1,5 @@
 
-import { ArrowRight, Sparkles } from "lucide-react";
+import { Sparkles } from "lucide-react";
 
 export default function HeroSection() {
   return (
@@ -43,7 +43,7 @@ export default function HeroSection() {
 
           <div className="mt-8 overflow-hidden rounded-2xl">
             <img
-              src="/public/cosmetic3.avif"
+              src="/cosmetic3.avif"
               alt="Cosmetics products including makeup palettes, lipstick and skincare"
               className="h-52 w-full object-cover sm:h-72 lg:h-100"
             />
