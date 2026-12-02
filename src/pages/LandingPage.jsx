@@ -2,6 +2,7 @@
 import DashboardPreview from "../components/DashboardPreview"
 import Features from "../components/Features"
 import Hero from "../components/Hero"
+import HowItWorks from "../components/HowItWorks"
 import Navbar from "../components/Navbar"
 
 
@@ -11,6 +12,7 @@ function LandingPage() {
     <Hero/>
     <Features/>
    <DashboardPreview/> 
+   <HowItWorks/>
   </>
     
   )
