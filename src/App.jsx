@@ -1,12 +1,11 @@
+import LandingPage from "./pages/LandingPage"
 
 
 function App() {
   return (
     
     <>
-    <h2>
-      Havens Beauty Hub
-    </h2>
+  <LandingPage/>
     </>
   )
 }
