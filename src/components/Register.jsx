@@ -3,6 +3,7 @@ import { useState } from "react";
 import { createUserWithEmailAndPassword, updateProfile } from "firebase/auth";
 import { auth } from "../firebase";
 import { Sparkles, User, Mail, Lock, ArrowRight } from "lucide-react";
+import { Link } from "react-router-dom";
 
 function Register() {
   const [fullName, setFullName] = useState("");

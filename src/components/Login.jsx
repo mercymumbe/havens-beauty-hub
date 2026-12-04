@@ -10,6 +10,7 @@ import {
   Eye,
   EyeOff,
 } from "lucide-react";
+import { Link } from "react-router-dom";
 
 function Login() {
   const [email, setEmail] = useState("");
@@ -175,10 +176,6 @@ function Login() {
 
       </section>
 
-      {/* Footer */}
-      <p className="mt-8 text-center text-xs text-gray-400">
-        © {new Date().getFullYear()} Havens Beauty Hub. All rights reserved.
-      </p>
 
     </main>
   );
