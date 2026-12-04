@@ -1,3 +1,5 @@
+import Login from "./components/Login"
+import Register from "./components/Register"
 import LandingPage from "./pages/LandingPage"
 
 
@@ -6,6 +8,8 @@ function App() {
     
     <>
   <LandingPage/>
+  <Register/>
+  <Login/>
     </>
   )
 }

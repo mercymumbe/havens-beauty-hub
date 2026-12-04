@@ -1,0 +1,187 @@
+
+import { useState } from "react";
+import { signInWithEmailAndPassword } from "firebase/auth";
+import { auth } from "../firebase";
+import {
+  Sparkles,
+  Mail,
+  Lock,
+  ArrowRight,
+  Eye,
+  EyeOff,
+} from "lucide-react";
+
+function Login() {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  // Handle Login
+  const handleLogin = async (e) => {
+    e.preventDefault();
+    setError("");
+
+    try {
+      setLoading(true);
+
+      await signInWithEmailAndPassword(auth, email, password);
+
+      window.location.href = "/dashboard";
+
+    } catch (err) {
+      console.error(err);
+
+      if (
+        err.code === "auth/invalid-credential" ||
+        err.code === "auth/wrong-password" ||
+        err.code === "auth/user-not-found"
+      ) {
+        setError("Incorrect email or password.");
+      } else if (err.code === "auth/invalid-email") {
+        setError("Please enter a valid email address.");
+      } else if (err.code === "auth/too-many-requests") {
+        setError("Too many attempts. Please try again later.");
+      } else {
+        setError("Login failed. Please try again.");
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <main className="min-h-screen bg-[#FAF7FC] px-5 py-12">
+
+      {/* Logo */}
+      <div className="mx-auto mb-10 max-w-md text-center ">
+        <a href="/" className="inline-block">
+          <div className="mb-3 inline-block rounded-xl bg-[#32104F] p-3 text-[#D6A84F]">
+            <Sparkles size={30} />
+          </div>
+
+          <h1 className="text-xl font-bold tracking-wide text-[#32104F]">
+            HAVENS BEAUTY HUB
+          </h1>
+        </a>
+      </div>
+
+      {/* Login Card */}
+      <section className="mx-auto max-w-md rounded-2xl border border-purple-100 bg-white p-7 shadow-lg sm:p-10">
+
+        {/* Heading */}
+        <div className="text-center ">
+          <h2 className="text-s  text-[#D6A84F]">
+            STAFF AND MANAGEMENT PORTAL
+          </h2>
+
+          <p className="mt-2 text-sm text-gray-500">
+            Login to access your inventory dashboard.
+          </p>
+        </div>
+
+        {/* Error Message */}
+        {error && (
+          <div className="mt-6 rounded-lg bg-red-50 p-3 text-sm text-red-600">
+            {error}
+          </div>
+        )}
+
+        {/* Login Form */}
+        <form onSubmit={handleLogin} className="mt-8 space-y-5">
+
+          {/* Email */}
+          <div>
+            <label className="mb-2 block text-sm font-medium text-[#32104F]">
+              Email Address
+            </label>
+
+            <div className="flex items-center rounded-lg border border-purple-100 px-4 focus-within:border-[#6D28A8]">
+              <Mail size={18} className="text-[#A855C9]" />
+
+              <input
+                type="email"
+                placeholder="Enter your email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+                className="w-full bg-transparent px-3 py-3 text-sm outline-none"
+              />
+            </div>
+          </div>
+
+          {/* Password */}
+          <div>
+            <label className="mb-2 block text-sm font-medium text-[#32104F]">
+              Password
+            </label>
+
+            <div className="flex items-center rounded-lg border border-purple-100 px-4 focus-within:border-[#6D28A8]">
+              <Lock size={18} className="text-[#A855C9]" />
+
+              <input
+                type={showPassword ? "text" : "password"}
+                placeholder="Enter your password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required
+                className="w-full bg-transparent px-3 py-3 text-sm outline-none"
+              />
+
+              <button
+                type="button"
+                onClick={() => setShowPassword(!showPassword)}
+                className="text-gray-400 hover:text-[#6D28A8]"
+                aria-label={showPassword ? "Hide password" : "Show password"}
+              >
+                {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+              </button>
+            </div>
+          </div>
+
+          {/* Forgot Password */}
+          <div className="text-right">
+            <a
+              href="/forgot-password"
+              className="text-xs font-medium text-[#6D28A8] hover:text-[#32104F]"
+            >
+              Forgot Password?
+            </a>
+          </div>
+
+          {/* Login Button */}
+          <button
+            type="submit"
+            disabled={loading}
+            className="w-full rounded-lg bg-[#6D28A8] px-6 py-3 text-sm font-semibold text-white transition hover:bg-[#32104F] disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {loading ? "Signing In..." : "Login"}
+            {!loading && <ArrowRight className="ml-2 inline" size={18} />}
+          </button>
+
+        </form>
+
+        {/* Register Link */}
+        <p className="mt-8 text-center text-sm text-gray-500">
+          Don't have an account?{" "}
+          <a
+            href="/register"
+            className="font-semibold text-[#6D28A8] hover:text-[#32104F]"
+          >
+            Create Account
+          </a>
+        </p>
+
+      </section>
+
+      {/* Footer */}
+      <p className="mt-8 text-center text-xs text-gray-400">
+        © {new Date().getFullYear()} Havens Beauty Hub. All rights reserved.
+      </p>
+
+    </main>
+  );
+}
+
+export default Login;
