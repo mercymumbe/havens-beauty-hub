@@ -39,11 +39,20 @@ function Navbar() {
             </a>
           ))}
 
+          {/* Staff Login */}
           <a
             href="/login"
             className="rounded-full bg-[#6D28A8] px-6 py-3 text-xs font-semibold text-white transition hover:bg-[#32104F]"
           >
             GET STARTED
+          </a>
+
+          {/* Manager Login */}
+          <a
+            href="/manager-login"
+            className="rounded-full border border-[#6D28A8] px-6 py-3 text-xs font-semibold text-[#6D28A8] transition hover:bg-[#32104F] hover:text-white"
+          >
+            MANAGER LOGIN
           </a>
         </div>
 
@@ -73,12 +82,22 @@ function Navbar() {
               </a>
             ))}
 
+            {/* Staff Login */}
             <a
               href="/login"
               onClick={() => setOpen(false)}
               className="rounded-full bg-[#6D28A8] px-5 py-3 text-center text-sm font-semibold text-white transition hover:bg-[#32104F]"
             >
               GET STARTED
+            </a>
+
+            {/* Manager Login */}
+            <a
+              href="/manager-login"
+              onClick={() => setOpen(false)}
+              className="rounded-full border border-[#6D28A8] px-5 py-3 text-center text-sm font-semibold text-[#6D28A8] transition hover:bg-[#32104F] hover:text-white"
+            >
+              MANAGER LOGIN
             </a>
           </div>
         </div>
