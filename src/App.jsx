@@ -1,3 +1,4 @@
+
 import { useEffect, useState } from "react";
 
 import {
@@ -6,100 +7,201 @@ import {
   Route,
   Navigate,
   Outlet,
-  useLocation
 } from "react-router-dom";
 
 // Firebase helpers
 import {
   listenToAuthChanges,
   getUserProfile,
-  logoutUser
+  logoutUser,
 } from "./firebase";
 
 // Public pages
+import LandingPage from "./pages/LandingPage";
 import Login from "./components/Login";
 import Register from "./components/Register";
-import LandingPage from "./pages/LandingPage";
 
-// Dashboard and application pages
-import Dashboard from "./pages/Dashboard";
-import Products from "./pages/Products";
-import StockMovements from "./pages/StockMovements";
-import Sales from "./pages/Sales";
-import DailySales from "./pages/DailySales";
-import ProfitAnalysis from "./pages/ProfitAnalysis";
-import Purchases from "./pages/Purchases";
-import Suppliers from "./pages/Suppliers";
-import Reports from "./pages/Reports";
-import Settings from "./pages/Settings";
-import Profile from "./pages/Profile";
+// Temporary dashboard placeholders
+function ManagerDashboard() {
+  return (
+    <main className="min-h-screen bg-[#FAF7FC] p-8">
+      <h1 className="text-2xl font-bold text-[#32104F]">
+        Manager Dashboard
+      </h1>
+      <p className="mt-2 text-gray-500">
+        Welcome to the Havens Beauty Hub management portal.
+      </p>
+    </main>
+  );
+}
 
+function StaffDashboard() {
+  return (
+    <main className="min-h-screen bg-[#FAF7FC] p-8">
+      <h1 className="text-2xl font-bold text-[#32104F]">
+        Staff Dashboard
+      </h1>
+      <p className="mt-2 text-gray-500">
+        Welcome to the Havens Beauty Hub staff portal.
+      </p>
+    </main>
+  );
+}
 
+// Loading Screen
+function LoadingScreen() {
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-[#FAF7FC]">
+      <div className="text-center">
+        <div className="mx-auto mb-4 h-10 w-10 animate-spin rounded-full border-4 border-purple-200 border-t-[#6D28A8]"></div>
+
+        <p className="text-sm font-medium text-[#32104F]">
+          Loading your account...
+        </p>
+      </div>
+    </div>
+  );
+}
+
+// Determine user's dashboard
+const getDashboardPath = (user) => {
+  if (user?.role === "manager") {
+    return "/manager/dashboard";
+  }
+
+  if (user?.role === "staff") {
+    return "/staff/dashboard";
+  }
+
+  return "/login";
+};
+
+// Protect public pages
+function PublicRoute({ currentUser, loading }) {
+  if (loading) {
+    return <LoadingScreen />;
+  }
+
+  if (currentUser) {
+    return <Navigate to={getDashboardPath(currentUser)} replace />;
+  }
+
+  return <Outlet />;
+}
+
+// Protect role-specific pages
+function RoleRoute({ currentUser, loading, allowedRole }) {
+  if (loading) {
+    return <LoadingScreen />;
+  }
+
+  if (!currentUser) {
+    return <Navigate to="/login" replace />;
+  }
+
+  if (currentUser.role !== allowedRole) {
+    return (
+      <Navigate to={getDashboardPath(currentUser)} replace />
+    );
+  }
+
+  return <Outlet />;
+}
+
+// Main App
 function App() {
   const [currentUser, setCurrentUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [authError, setAuthError] = useState("");
 
-  // Listen for Firebase authentication changes
+  // Listen to Firebase authentication changes
   useEffect(() => {
     let isMounted = true;
 
-    const unsubscribe = listenToAuthChanges(async (user) => {
-      if (!user) {
-        if (isMounted) {
-          setCurrentUser(null);
-          setLoading(false);
-        }
+    const unsubscribe = listenToAuthChanges(async (firebaseUser) => {
+      if (!isMounted) return;
+
+      setLoading(true);
+      setAuthError("");
+
+      // No user is logged in
+      if (!firebaseUser) {
+        setCurrentUser(null);
+        setLoading(false);
         return;
       }
 
       try {
-        // Get the user's Firestore profile
-        const userProfile = await getUserProfile(user.uid);
+        // Retrieve Firestore user profile
+        const profile = await getUserProfile(firebaseUser.uid);
 
-        if (!userProfile || !["manager", "staff"].includes(userProfile.role)) {
+        // Validate user profile and role
+        if (
+          !profile ||
+          !["manager", "staff"].includes(profile.role) ||
+          !profile.businessId
+        ) {
           await logoutUser();
 
           if (isMounted) {
             setCurrentUser(null);
+            setLoading(false);
           }
 
           return;
         }
 
+        // Save authenticated user and profile
         if (isMounted) {
           setCurrentUser({
-            uid: user.uid,
-            email: user.email,
-            ...userProfile
+            uid: firebaseUser.uid,
+            email: firebaseUser.email,
+            ...profile,
           });
+
+          setLoading(false);
         }
       } catch (error) {
         console.error("Authentication error:", error);
 
         if (isMounted) {
           setCurrentUser(null);
-        }
-      } finally {
-        if (isMounted) {
+          setAuthError(
+            "Unable to verify your account. Please refresh the page and try again."
+          );
           setLoading(false);
         }
       }
     });
 
+    // Clean up authentication listener
     return () => {
       isMounted = false;
       unsubscribe();
     };
   }, []);
 
-  // Show loading while Firebase checks authentication
-  if (loading) {
+  // Display authentication errors
+  if (authError) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <p className="text-emerald-700 font-medium">
-          Checking authentication...
-        </p>
-      </div>
+      <main className="flex min-h-screen items-center justify-center bg-[#FAF7FC] px-5">
+        <div className="max-w-md rounded-2xl bg-white p-8 text-center shadow-lg">
+          <h2 className="text-xl font-bold text-[#32104F]">
+            Account Verification Failed
+          </h2>
+
+          <p className="mt-3 text-sm text-gray-500">
+            {authError}
+          </p>
+
+          <button
+            onClick={() => window.location.reload()}
+            className="mt-6 rounded-lg bg-[#6D28A8] px-6 py-3 text-sm font-semibold text-white hover:bg-[#32104F]"
+          >
+            Try Again
+          </button>
+        </div>
+      </main>
     );
   }
 
@@ -107,68 +209,72 @@ function App() {
     <BrowserRouter>
       <Routes>
 
+        {/* Public Landing Page */}
+        <Route path="/" element={<LandingPage />} />
+
         {/* Public Routes */}
         <Route
-          path="/"
           element={
-            currentUser
-              ? <Navigate to="/dashboard" replace />
-              : <LandingPage />
-          }
-        />
-
-        <Route
-          path="/login"
-          element={
-            currentUser
-              ? <Navigate to="/dashboard" replace />
-              : <Login />
-          }
-        />
-
-        <Route
-          path="/register"
-          element={
-            currentUser
-              ? <Navigate to="/dashboard" replace />
-              : <Register />
-          }
-        />
-
-        {/* Protected Routes */}
-        <Route
-          element={
-            <ProtectedRoute currentUser={currentUser} />
+            <PublicRoute
+              currentUser={currentUser}
+              loading={loading}
+            />
           }
         >
-
-          {/* Pages available to both roles */}
-          <Route path="/dashboard" element={<Dashboard />} />
-          <Route path="/products" element={<Products />} />
-          <Route path="/stock-movements" element={<StockMovements />} />
-          <Route path="/sales" element={<Sales />} />
-          <Route path="/daily-sales" element={<DailySales />} />
-          <Route path="/settings" element={<Settings />} />
-          <Route path="/profile" element={<Profile />} />
-
-          {/* Manager-only pages */}
-          <Route
-            element={
-              <RoleRoute
-                currentUser={currentUser}
-                allowedRoles={["manager"]}
-              />
-            }
-          >
-            <Route path="/profit-analysis" element={<ProfitAnalysis />} />
-            <Route path="/purchases" element={<Purchases />} />
-            <Route path="/suppliers" element={<Suppliers />} />
-            <Route path="/reports" element={<Reports />} />
-          </Route>
-
+          <Route path="/login" element={<Login />} />
+          <Route path="/register" element={<Register />} />
         </Route>
 
-        {/* Unknown routes */}
+        {/* Manager Routes */}
+        <Route
+          element={
+            <RoleRoute
+              currentUser={currentUser}
+              loading={loading}
+              allowedRole="manager"
+            />
+          }
+        >
+          <Route
+            path="/manager/dashboard"
+            element={<ManagerDashboard />}
+          />
+        </Route>
+
+        {/* Staff Routes */}
+        <Route
+          element={
+            <RoleRoute
+              currentUser={currentUser}
+              loading={loading}
+              allowedRole="staff"
+            />
+          }
+        >
+          <Route
+            path="/staff/dashboard"
+            element={<StaffDashboard />}
+          />
+        </Route>
+
+        {/* General Dashboard Redirect */}
+        <Route
+          path="/dashboard"
+          element={
+            loading ? (
+              <LoadingScreen />
+            ) : currentUser ? (
+              <Navigate
+                to={getDashboardPath(currentUser)}
+                replace
+              />
+            ) : (
+              <Navigate to="/login" replace />
+            )
+          }
+        />
+
+        {/* Unknown Routes */}
         <Route
           path="*"
           element={<Navigate to="/" replace />}
@@ -177,38 +283,6 @@ function App() {
       </Routes>
     </BrowserRouter>
   );
-}
-
-// Manager-only pages
-import ProfitAnalysis from "./pages/ProfitAnalysis";
-import Purchases from "./pages/Purchases";
-import Suppliers from "./pages/Suppliers";
-import Reports from "./pages/Reports";
-
-
-function ProtectedRoute({ currentUser }) {
-  const location = useLocation();
-
-  if (!currentUser) {
-    return (
-      <Navigate
-        to="/login"
-        state={{ from: location }}
-        replace
-      />
-    );
-  }
-
-  return <Outlet />;
-}
-
-
-function RoleRoute({ currentUser, allowedRoles }) {
-  if (!currentUser || !allowedRoles.includes(currentUser.role)) {
-    return <Navigate to="/dashboard" replace />;
-  }
-
-  return <Outlet />;
 }
 
 export default App;

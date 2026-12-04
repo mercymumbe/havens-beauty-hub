@@ -1,9 +1,8 @@
 
 import { useState } from "react";
-import { createUserWithEmailAndPassword, updateProfile } from "firebase/auth";
-import { auth } from "../firebase";
 import { Sparkles, User, Mail, Lock, ArrowRight } from "lucide-react";
 import { Link } from "react-router-dom";
+import { registerStaff } from "../firebase";
 
 function Register() {
   const [fullName, setFullName] = useState("");
@@ -15,55 +14,80 @@ function Register() {
   const [success, setSuccess] = useState("");
   const [loading, setLoading] = useState(false);
 
-  // Handle Registration
+  // Handle Staff Registration
   const handleRegister = async (e) => {
     e.preventDefault();
 
     setError("");
     setSuccess("");
 
-    if (password !== confirmPassword) {
-      setError("Passwords do not match.");
+    const trimmedName = fullName.trim();
+    const trimmedEmail = email.trim().toLowerCase();
+
+    // Validate full name
+    if (!trimmedName) {
+      setError("Please enter your full name.");
       return;
     }
 
+    // Validate email
+    if (!trimmedEmail) {
+      setError("Please enter your email address.");
+      return;
+    }
+
+    // Validate password
     if (password.length < 6) {
       setError("Password must contain at least 6 characters.");
+      return;
+    }
+
+    // Confirm password
+    if (password !== confirmPassword) {
+      setError("Passwords do not match.");
       return;
     }
 
     try {
       setLoading(true);
 
-      const userCredential = await createUserWithEmailAndPassword(
-        auth,
-        email,
+      // Register staff through Firebase Cloud Function.
+      // Role and status are assigned securely by the backend.
+      await registerStaff({
+        fullName: trimmedName,
+        email: trimmedEmail,
         password
-      );
-
-      await updateProfile(userCredential.user, {
-        displayName: fullName,
       });
 
-      setSuccess("Account created successfully! Welcome to Havens Beauty Hub.");
+      setSuccess(
+        "Registration submitted successfully! Your account is awaiting manager approval."
+      );
 
+      // Clear form after successful registration
       setFullName("");
       setEmail("");
       setPassword("");
       setConfirmPassword("");
 
     } catch (err) {
-      console.error(err);
+      console.error("Registration error:", err);
 
-      if (err.code === "auth/email-already-in-use") {
+      if (err.code === "functions/already-exists") {
+        setError("This email address is already registered.");
+      } else if (err.code === "functions/invalid-argument") {
+        setError("Please check your registration details.");
+      } else if (err.code === "functions/resource-exhausted") {
+        setError("Too many registration attempts. Please try again later.");
+      } else if (err.code === "auth/email-already-in-use") {
         setError("This email address is already registered.");
       } else if (err.code === "auth/invalid-email") {
         setError("Please enter a valid email address.");
-      } else if (err.code === "auth/weak-password") {
-        setError("Please choose a stronger password.");
       } else {
-        setError("Registration failed. Please try again.");
+        setError(
+          err.message || "Registration failed. Please try again."
+        );
       }
+
     } finally {
       setLoading(false);
     }
@@ -84,10 +108,6 @@ function Register() {
           <h1 className="text-xl font-bold tracking-wide">
             HAVENS BEAUTY HUB
           </h1>
-
-          <h2 className="mt-6 text-2xl font-bold leading-tight sm:text-3xl">
-            Manager Sign In
-          </h2>          
 
         </div>
 
@@ -129,6 +149,7 @@ function Register() {
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
                   required
+                  autoComplete="name"
                   className="w-full bg-transparent text-sm outline-none"
                 />
               </div>
@@ -149,6 +170,7 @@ function Register() {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   required
+                  autoComplete="email"
                   className="w-full bg-transparent text-sm outline-none"
                 />
               </div>
@@ -170,6 +192,7 @@ function Register() {
                   onChange={(e) => setPassword(e.target.value)}
                   required
                   minLength={6}
+                  autoComplete="new-password"
                   className="w-full bg-transparent text-sm outline-none"
                 />
               </div>
@@ -191,6 +214,7 @@ function Register() {
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   required
                   minLength={6}
+                  autoComplete="new-password"
                   className="w-full bg-transparent text-sm outline-none"
                 />
               </div>
@@ -203,6 +227,7 @@ function Register() {
               className="w-full rounded-lg bg-[#6D28A8] py-3 text-sm font-semibold text-white transition hover:bg-[#32104F] disabled:cursor-not-allowed disabled:opacity-60"
             >
               {loading ? "Creating Account..." : "Create Account"}
+
               {!loading && (
                 <ArrowRight size={18} className="ml-2 inline" />
               )}
@@ -213,12 +238,12 @@ function Register() {
           {/* Login Link */}
           <p className="mt-7 text-center text-sm text-gray-500">
             Already have an account?{" "}
-            <a
-              href="/login"
+            <Link
+              to="/login"
               className="font-semibold text-[#6D28A8] hover:text-[#32104F]"
             >
               Login
-            </a>
+            </Link>
           </p>
 
         </div>

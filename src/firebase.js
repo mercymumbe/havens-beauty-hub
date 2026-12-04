@@ -1,3 +1,4 @@
+
 // ==========================================
 // 1. IMPORT FIREBASE FUNCTIONS
 // ==========================================
@@ -37,6 +38,11 @@ import {
   deleteObject
 } from "firebase/storage";
 
+import {
+  getFunctions,
+  httpsCallable
+} from "firebase/functions";
+
 
 // ==========================================
 // 2. FIREBASE CONFIGURATION
@@ -61,13 +67,44 @@ const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
 export const db = getFirestore(app);
 export const storage = getStorage(app);
+export const functions = getFunctions(app);
 
 
 // ==========================================
-// 4. AUTHENTICATION HELPERS
+// 4. CLOUD FUNCTIONS
 // ==========================================
 
-// Register user in Firebase Authentication
+// Register staff through a secure Cloud Function.
+// The backend assigns the staff role, pending status
+// and business ID.
+
+const registerStaffCallable = httpsCallable(
+  functions,
+  "registerStaff"
+);
+
+export const registerStaff = async ({
+  fullName,
+  email,
+  password
+}) => {
+  const result = await registerStaffCallable({
+    fullName,
+    email,
+    password
+  });
+
+  return result.data;
+};
+
+
+// ==========================================
+// 5. AUTHENTICATION HELPERS
+// ==========================================
+
+// Legacy direct registration helper.
+// Use registerStaff for public staff registration.
+
 export const registerUser = async (email, password, fullName) => {
   const userCredential = await createUserWithEmailAndPassword(
     auth,
@@ -84,6 +121,7 @@ export const registerUser = async (email, password, fullName) => {
 
 
 // Login user
+
 export const loginUser = async (email, password) => {
   const userCredential = await signInWithEmailAndPassword(
     auth,
@@ -93,8 +131,9 @@ export const loginUser = async (email, password) => {
 
   const user = userCredential.user;
 
-  // Retrieve user profile from Firestore
-  const userDoc = await getDoc(doc(db, "users", user.uid));
+  const userDoc = await getDoc(
+    doc(db, "users", user.uid)
+  );
 
   if (!userDoc.exists()) {
     await signOut(auth);
@@ -108,6 +147,20 @@ export const loginUser = async (email, password) => {
     throw new Error("Invalid user role.");
   }
 
+  if (userData.status !== "active") {
+    await signOut(auth);
+
+    if (userData.status === "pending") {
+      throw new Error(
+        "Your account is awaiting manager approval."
+      );
+    }
+
+    throw new Error(
+      "Your account is not active. Please contact the manager."
+    );
+  }
+
   return {
     uid: user.uid,
     ...userData
@@ -116,24 +169,30 @@ export const loginUser = async (email, password) => {
 
 
 // Logout user
+
 export const logoutUser = async () => {
   await signOut(auth);
 };
 
 
 // Get currently logged-in user
+
 export const getCurrentUser = () => auth.currentUser;
 
 
 // Listen for authentication changes
+
 export const listenToAuthChanges = (callback) => {
   return onAuthStateChanged(auth, callback);
 };
 
 
 // Get user profile
+
 export const getUserProfile = async (uid) => {
-  const userDoc = await getDoc(doc(db, "users", uid));
+  const userDoc = await getDoc(
+    doc(db, "users", uid)
+  );
 
   if (!userDoc.exists()) {
     return null;
@@ -147,20 +206,28 @@ export const getUserProfile = async (uid) => {
 
 
 // ==========================================
-// 5. FIRESTORE COLLECTION HELPER
+// 6. FIRESTORE COLLECTION HELPER
 // ==========================================
 
-// All business records are stored under businesses/{businessId}
+// All business records are stored under:
+// businesses/{businessId}/{collectionName}
+
 const businessCollection = (businessId, collectionName) => {
-  return collection(db, "businesses", businessId, collectionName);
+  return collection(
+    db,
+    "businesses",
+    businessId,
+    collectionName
+  );
 };
 
 
 // ==========================================
-// 6. PRODUCTS HELPERS
+// 7. PRODUCTS HELPERS
 // ==========================================
 
 // Get all products
+
 export const getProducts = async (businessId) => {
   const snapshot = await getDocs(
     businessCollection(businessId, "products")
@@ -174,6 +241,7 @@ export const getProducts = async (businessId) => {
 
 
 // Add product
+
 export const addProduct = async (businessId, productData) => {
   return addDoc(
     businessCollection(businessId, "products"),
@@ -187,7 +255,12 @@ export const addProduct = async (businessId, productData) => {
 
 
 // Update product
-export const updateProduct = async (businessId, productId, productData) => {
+
+export const updateProduct = async (
+  businessId,
+  productId,
+  productData
+) => {
   return updateDoc(
     doc(db, "businesses", businessId, "products", productId),
     {
@@ -199,6 +272,7 @@ export const updateProduct = async (businessId, productId, productData) => {
 
 
 // Delete product
+
 export const deleteProduct = async (businessId, productId) => {
   return deleteDoc(
     doc(db, "businesses", businessId, "products", productId)
@@ -207,10 +281,11 @@ export const deleteProduct = async (businessId, productId) => {
 
 
 // ==========================================
-// 7. STOCK MOVEMENTS HELPERS
+// 8. STOCK MOVEMENTS HELPERS
 // ==========================================
 
 // Get stock movements
+
 export const getStockMovements = async (businessId) => {
   const snapshot = await getDocs(
     query(
@@ -227,7 +302,11 @@ export const getStockMovements = async (businessId) => {
 
 
 // Add stock movement
-export const addStockMovement = async (businessId, movementData) => {
+
+export const addStockMovement = async (
+  businessId,
+  movementData
+) => {
   const user = auth.currentUser;
 
   if (!user) {
@@ -247,10 +326,11 @@ export const addStockMovement = async (businessId, movementData) => {
 
 
 // ==========================================
-// 8. SALES HELPERS
+// 9. SALES HELPERS
 // ==========================================
 
 // Get sales based on user role
+
 export const getSales = async (businessId, role) => {
   const user = auth.currentUser;
 
@@ -279,6 +359,7 @@ export const getSales = async (businessId, role) => {
 
 
 // Add sale record
+
 export const addSale = async (businessId, saleData) => {
   const user = auth.currentUser;
 
@@ -299,10 +380,11 @@ export const addSale = async (businessId, saleData) => {
 
 
 // ==========================================
-// 9. DAILY SALES HELPERS
+// 10. DAILY SALES HELPERS
 // ==========================================
 
 // Get daily sales
+
 export const getDailySales = async (businessId, role) => {
   const user = auth.currentUser;
 
@@ -310,11 +392,17 @@ export const getDailySales = async (businessId, role) => {
     throw new Error("Please log in first.");
   }
 
-  const dailySalesRef = businessCollection(businessId, "dailySales");
+  const dailySalesRef = businessCollection(
+    businessId,
+    "dailySales"
+  );
 
   const dailySalesQuery =
     role === "manager"
-      ? query(dailySalesRef, orderBy("date", "desc"))
+      ? query(
+          dailySalesRef,
+          orderBy("date", "desc")
+        )
       : query(
           dailySalesRef,
           where("createdBy", "==", user.uid),
@@ -331,8 +419,10 @@ export const getDailySales = async (businessId, role) => {
 
 
 // ==========================================
-// 10. PURCHASES HELPERS
+// 11. PURCHASES HELPERS
 // ==========================================
+
+// Get purchases
 
 export const getPurchases = async (businessId) => {
   const snapshot = await getDocs(
@@ -347,7 +437,11 @@ export const getPurchases = async (businessId) => {
 
 
 // Add purchase record
-export const addPurchase = async (businessId, purchaseData) => {
+
+export const addPurchase = async (
+  businessId,
+  purchaseData
+) => {
   return addDoc(
     businessCollection(businessId, "purchases"),
     {
@@ -360,8 +454,10 @@ export const addPurchase = async (businessId, purchaseData) => {
 
 
 // ==========================================
-// 11. SUPPLIERS HELPERS
+// 12. SUPPLIERS HELPERS
 // ==========================================
+
+// Get suppliers
 
 export const getSuppliers = async (businessId) => {
   const snapshot = await getDocs(
@@ -375,7 +471,12 @@ export const getSuppliers = async (businessId) => {
 };
 
 
-export const addSupplier = async (businessId, supplierData) => {
+// Add supplier
+
+export const addSupplier = async (
+  businessId,
+  supplierData
+) => {
   return addDoc(
     businessCollection(businessId, "suppliers"),
     {
@@ -388,8 +489,10 @@ export const addSupplier = async (businessId, supplierData) => {
 
 
 // ==========================================
-// 12. CATEGORIES HELPERS
+// 13. CATEGORIES HELPERS
 // ==========================================
+
+// Get categories
 
 export const getCategories = async (businessId) => {
   const snapshot = await getDocs(
@@ -403,7 +506,12 @@ export const getCategories = async (businessId) => {
 };
 
 
-export const addCategory = async (businessId, categoryData) => {
+// Add category
+
+export const addCategory = async (
+  businessId,
+  categoryData
+) => {
   return addDoc(
     businessCollection(businessId, "categories"),
     {
@@ -416,26 +524,36 @@ export const addCategory = async (businessId, categoryData) => {
 
 
 // ==========================================
-// 13. PROFILE & SETTINGS HELPERS
+// 14. PROFILE & SETTINGS HELPERS
 // ==========================================
 
 // Update user profile
-export const updateUserProfile = async (uid, profileData) => {
-  return updateDoc(doc(db, "users", uid), {
-    ...profileData,
-    updatedAt: serverTimestamp()
-  });
+
+export const updateUserProfile = async (
+  uid,
+  profileData
+) => {
+  return updateDoc(
+    doc(db, "users", uid),
+    {
+      ...profileData,
+      updatedAt: serverTimestamp()
+    }
+  );
 };
 
 
 // Update personal preferences
+
 export const updateUserPreferences = async (
   businessId,
   uid,
   preferences
 ) => {
   if (auth.currentUser?.uid !== uid) {
-    throw new Error("You can only update your own preferences.");
+    throw new Error(
+      "You can only update your own preferences."
+    );
   }
 
   return setDoc(
@@ -450,11 +568,15 @@ export const updateUserPreferences = async (
 
 
 // ==========================================
-// 14. STORAGE HELPERS
+// 15. STORAGE HELPERS
 // ==========================================
 
 // Upload product image
-export const uploadProductImage = async (file, businessId) => {
+
+export const uploadProductImage = async (
+  file,
+  businessId
+) => {
   if (!file) {
     throw new Error("Please select an image.");
   }
@@ -471,6 +593,7 @@ export const uploadProductImage = async (file, businessId) => {
 
 
 // Upload profile image
+
 export const uploadProfileImage = async (file, uid) => {
   if (!file) {
     throw new Error("Please select an image.");
@@ -488,6 +611,9 @@ export const uploadProfileImage = async (file, uid) => {
 
 
 // Delete image
+
 export const deleteImage = async (imagePath) => {
-  return deleteObject(ref(storage, imagePath));
+  return deleteObject(
+    ref(storage, imagePath)
+  );
 };
