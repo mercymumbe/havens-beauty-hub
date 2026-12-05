@@ -1,7 +1,6 @@
 
 import { useState } from "react";
 import { Menu, X, Sparkles } from "lucide-react";
-import { Link } from "react-router-dom";
 
 function Navbar() {
   const [open, setOpen] = useState(false);
@@ -11,6 +10,7 @@ function Navbar() {
     { label: "Features", href: "#features" },
     { label: "About", href: "#about" },
     { label: "Contact Us", href: "#contact" },
+    
   ];
 
   return (
@@ -40,21 +40,12 @@ function Navbar() {
             </a>
           ))}
 
-          {/* Staff Login */}
-          <Link
-            to="/login"
+          <a
+            href="/login"
             className="rounded-full bg-[#6D28A8] px-6 py-3 text-xs font-semibold text-white transition hover:bg-[#32104F]"
           >
             GET STARTED
-          </Link>
-
-          {/* Manager Login */}
-          <Link
-            to="/login"
-            className="rounded-full border border-[#6D28A8] px-6 py-3 text-xs font-semibold text-[#6D28A8] transition hover:bg-[#32104F] hover:text-white"
-          >
-            MANAGER LOGIN
-          </Link>
+          </a>
         </div>
 
         {/* Mobile Menu Button */}
@@ -72,7 +63,6 @@ function Navbar() {
       {open && (
         <div className="border-t border-purple-100 bg-white px-5 py-5 md:hidden">
           <div className="flex flex-col gap-5">
-
             {links.map((link) => (
               <a
                 key={link.label}
@@ -84,24 +74,13 @@ function Navbar() {
               </a>
             ))}
 
-            {/* Staff Login */}
-            <Link
-              to="/login"
+            <a
+              href="/login"
               onClick={() => setOpen(false)}
               className="rounded-full bg-[#6D28A8] px-5 py-3 text-center text-sm font-semibold text-white transition hover:bg-[#32104F]"
             >
               GET STARTED
-            </Link>
-
-            {/* Manager Login */}
-            <Link
-              to="/login"
-              onClick={() => setOpen(false)}
-              className="rounded-full border border-[#6D28A8] px-5 py-3 text-center text-sm font-semibold text-[#6D28A8] transition hover:bg-[#32104F] hover:text-white"
-            >
-              MANAGER LOGIN
-            </Link>
-
+            </a>
           </div>
         </div>
       )}
