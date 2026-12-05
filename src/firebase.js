@@ -1,619 +1,151 @@
-
-// ==========================================
-// 1. IMPORT FIREBASE FUNCTIONS
-// ==========================================
-
 import { initializeApp } from "firebase/app";
-
 import {
-  getAuth,
-  createUserWithEmailAndPassword,
-  signInWithEmailAndPassword,
-  signOut,
-  onAuthStateChanged,
-  updateProfile
+  getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword,
+  signOut, updateProfile, sendPasswordResetEmail,
 } from "firebase/auth";
-
 import {
-  getFirestore,
-  doc,
-  getDoc,
-  collection,
-  addDoc,
-  getDocs,
-  updateDoc,
-  deleteDoc,
-  query,
-  where,
-  orderBy,
-  setDoc,
-  serverTimestamp
+  getFirestore, doc, getDoc, collection, writeBatch, runTransaction,
+  serverTimestamp, increment,
 } from "firebase/firestore";
 
-import {
-  getStorage,
-  ref,
-  uploadBytes,
-  getDownloadURL,
-  deleteObject
-} from "firebase/storage";
-
-import {
-  getFunctions,
-  httpsCallable
-} from "firebase/functions";
-
-
-// ==========================================
-// 2. FIREBASE CONFIGURATION
-// ==========================================
-
-const firebaseConfig = {
+const app = initializeApp({
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
   authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
   projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
   storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
   messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
-  appId: import.meta.env.VITE_FIREBASE_APP_ID
-};
-
-
-// ==========================================
-// 3. INITIALIZE FIREBASE
-// ==========================================
-
-const app = initializeApp(firebaseConfig);
+  appId: import.meta.env.VITE_FIREBASE_APP_ID,
+});
 
 export const auth = getAuth(app);
 export const db = getFirestore(app);
-export const storage = getStorage(app);
-export const functions = getFunctions(app);
 
+/* ---------- date helpers (YYYY-MM-DD, local time) ---------- */
+export const today = () => new Date().toLocaleDateString("en-CA");
+export const daysAgo = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return d.toLocaleDateString("en-CA"); };
+export const byNewest = (a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0);
 
-// ==========================================
-// 4. CLOUD FUNCTIONS
-// ==========================================
+/* ---------- auth ---------- */
+export const authMessage = (e) => ({
+  "auth/invalid-credential": "Wrong email or password.",
+  "auth/user-not-found": "No account with that email.",
+  "auth/wrong-password": "Wrong email or password.",
+  "auth/email-already-in-use": "That email is already registered. Log in instead.",
+  "auth/weak-password": "Password must be at least 6 characters.",
+  "auth/invalid-email": "Enter a valid email address.",
+  "auth/too-many-requests": "Too many attempts. Try again later.",
+  "permission-denied": "You don't have permission to do that.",
+}[e.code] || e.message);
 
-// Register staff through a secure Cloud Function.
-// The backend assigns the staff role, pending status
-// and business ID.
+/**
+ * The FIRST account ever registered becomes the manager (active immediately).
+ * Everyone after that registers as staff and stays inactive until a manager approves them in Settings.
+ */
+export async function registerUser({ name, email, phone, password }) {
+  const cred = await createUserWithEmailAndPassword(auth, email, password);
+  try {
+    await updateProfile(cred.user, { displayName: name });
+    const setup = await getDoc(doc(db, "meta", "setup"));
+    const role = setup.exists() ? "staff" : "manager";
+    const batch = writeBatch(db);
+    batch.set(doc(db, "users", cred.user.uid), {
+      name, email, phone: phone || "", role, active: role === "manager",
+      prefs: { theme: "light", lowStockAlerts: true }, createdAt: serverTimestamp(),
+    });
+    if (role === "manager") batch.set(doc(db, "meta", "setup"), { managerUid: cred.user.uid, createdAt: serverTimestamp() });
+    await batch.commit();
+    if (role === "staff") await signOut(auth); // wait for approval
+    return role;
+  } catch (e) {
+    await cred.user.delete().catch(() => {}); // don't leave an orphan auth account
+    throw e;
+  }
+}
 
-const registerStaffCallable = httpsCallable(
-  functions,
-  "registerStaff"
-);
+export async function loginUser(email, password) {
+  const { user } = await signInWithEmailAndPassword(auth, email, password);
+  const snap = await getDoc(doc(db, "users", user.uid));
+  if (!snap.exists()) { await signOut(auth); throw new Error("Account profile not found. Contact your manager."); }
+  if (!snap.data().active) { await signOut(auth); throw new Error("Your account is waiting for manager approval."); }
+  return { id: snap.id, ...snap.data() };
+}
 
-export const registerStaff = async ({
-  fullName,
-  email,
-  password
-}) => {
-  const result = await registerStaffCallable({
-    fullName,
-    email,
-    password
+export const logout = () => signOut(auth);
+export const resetPassword = (email) => sendPasswordResetEmail(auth, email);
+
+/* ---------- stock operations (all atomic, all write a stock movement) ---------- */
+const movement = (tx, ref, m) =>
+  tx.set(doc(collection(db, "stockMovements")), { ...m, ref, date: today(), createdAt: serverTimestamp() });
+
+export async function addProduct(data, user) {
+  const ref = doc(collection(db, "products"));
+  const batch = writeBatch(db);
+  batch.set(ref, { ...data, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+  if (data.stock > 0)
+    batch.set(doc(collection(db, "stockMovements")), {
+      productId: ref.id, productName: data.name, type: "in", reason: "opening stock", qty: data.stock,
+      balanceAfter: data.stock, ref: ref.id, by: user.id, byName: user.name, date: today(), createdAt: serverTimestamp(),
+    });
+  await batch.commit();
+}
+
+export async function adjustStock(productId, delta, reason, user) {
+  await runTransaction(db, async (tx) => {
+    const ref = doc(db, "products", productId);
+    const s = await tx.get(ref);
+    const after = s.data().stock + delta;
+    if (after < 0) throw new Error("Stock cannot go below zero.");
+    tx.update(ref, { stock: increment(delta), updatedAt: serverTimestamp() });
+    movement(tx, productId, {
+      productId, productName: s.data().name, type: delta >= 0 ? "in" : "out", reason: reason || "adjustment",
+      qty: Math.abs(delta), balanceAfter: after, by: user.id, byName: user.name,
+    });
   });
+}
 
-  return result.data;
-};
-
-
-// ==========================================
-// 5. AUTHENTICATION HELPERS
-// ==========================================
-
-// Legacy direct registration helper.
-// Use registerStaff for public staff registration.
-
-export const registerUser = async (email, password, fullName) => {
-  const userCredential = await createUserWithEmailAndPassword(
-    auth,
-    email,
-    password
-  );
-
-  await updateProfile(userCredential.user, {
-    displayName: fullName
+export async function recordSale(items, user, paymentMethod = "cash") {
+  const saleRef = doc(collection(db, "sales"));
+  let sale;
+  await runTransaction(db, async (tx) => {
+    const snaps = await Promise.all(items.map((i) => tx.get(doc(db, "products", i.productId)))); // reads first
+    let total = 0, cost = 0;
+    const lines = snaps.map((s, k) => {
+      if (!s.exists()) throw new Error("A product in the cart no longer exists.");
+      const p = s.data(), qty = items[k].qty;
+      if (p.stock < qty) throw new Error(`Only ${p.stock} of ${p.name} left in stock.`);
+      total += p.price * qty; cost += p.costPrice * qty;
+      return { productId: s.id, name: p.name, qty, price: p.price, cost: p.costPrice, before: p.stock };
+    });
+    lines.forEach((l) => {
+      tx.update(doc(db, "products", l.productId), { stock: increment(-l.qty), updatedAt: serverTimestamp() });
+      movement(tx, saleRef.id, {
+        productId: l.productId, productName: l.name, type: "out", reason: "sale", qty: l.qty,
+        balanceAfter: l.before - l.qty, by: user.id, byName: user.name,
+      });
+    });
+    sale = {
+      items: lines.map(({ before, ...rest }) => rest), total, cost, profit: total - cost,
+      paymentMethod, date: today(), staffId: user.id, staffName: user.name,
+    };
+    tx.set(saleRef, { ...sale, createdAt: serverTimestamp() });
   });
-
-  return userCredential.user;
-};
-
-
-// Login user
-
-export const loginUser = async (email, password) => {
-  const userCredential = await signInWithEmailAndPassword(
-    auth,
-    email,
-    password
-  );
-
-  const user = userCredential.user;
-
-  const userDoc = await getDoc(
-    doc(db, "users", user.uid)
-  );
-
-  if (!userDoc.exists()) {
-    await signOut(auth);
-    throw new Error("User profile not found.");
-  }
-
-  const userData = userDoc.data();
-
-  if (!["manager", "staff"].includes(userData.role)) {
-    await signOut(auth);
-    throw new Error("Invalid user role.");
-  }
-
-  if (userData.status !== "active") {
-    await signOut(auth);
-
-    if (userData.status === "pending") {
-      throw new Error(
-        "Your account is awaiting manager approval."
-      );
-    }
-
-    throw new Error(
-      "Your account is not active. Please contact the manager."
-    );
-  }
-
-  return {
-    uid: user.uid,
-    ...userData
-  };
-};
-
-
-// Logout user
-
-export const logoutUser = async () => {
-  await signOut(auth);
-};
-
-
-// Get currently logged-in user
-
-export const getCurrentUser = () => auth.currentUser;
-
-
-// Listen for authentication changes
-
-export const listenToAuthChanges = (callback) => {
-  return onAuthStateChanged(auth, callback);
-};
-
-
-// Get user profile
-
-export const getUserProfile = async (uid) => {
-  const userDoc = await getDoc(
-    doc(db, "users", uid)
-  );
-
-  if (!userDoc.exists()) {
-    return null;
-  }
-
-  return {
-    uid: userDoc.id,
-    ...userDoc.data()
-  };
-};
-
-
-// ==========================================
-// 6. FIRESTORE COLLECTION HELPER
-// ==========================================
-
-// All business records are stored under:
-// businesses/{businessId}/{collectionName}
-
-const businessCollection = (businessId, collectionName) => {
-  return collection(
-    db,
-    "businesses",
-    businessId,
-    collectionName
-  );
-};
-
-
-// ==========================================
-// 7. PRODUCTS HELPERS
-// ==========================================
-
-// Get all products
-
-export const getProducts = async (businessId) => {
-  const snapshot = await getDocs(
-    businessCollection(businessId, "products")
-  );
-
-  return snapshot.docs.map((item) => ({
-    id: item.id,
-    ...item.data()
-  }));
-};
-
-
-// Add product
-
-export const addProduct = async (businessId, productData) => {
-  return addDoc(
-    businessCollection(businessId, "products"),
-    {
-      ...productData,
-      businessId,
-      createdAt: serverTimestamp()
-    }
-  );
-};
-
-
-// Update product
-
-export const updateProduct = async (
-  businessId,
-  productId,
-  productData
-) => {
-  return updateDoc(
-    doc(db, "businesses", businessId, "products", productId),
-    {
-      ...productData,
-      updatedAt: serverTimestamp()
-    }
-  );
-};
-
-
-// Delete product
-
-export const deleteProduct = async (businessId, productId) => {
-  return deleteDoc(
-    doc(db, "businesses", businessId, "products", productId)
-  );
-};
-
-
-// ==========================================
-// 8. STOCK MOVEMENTS HELPERS
-// ==========================================
-
-// Get stock movements
-
-export const getStockMovements = async (businessId) => {
-  const snapshot = await getDocs(
-    query(
-      businessCollection(businessId, "stockMovements"),
-      orderBy("createdAt", "desc")
-    )
-  );
-
-  return snapshot.docs.map((item) => ({
-    id: item.id,
-    ...item.data()
-  }));
-};
-
-
-// Add stock movement
-
-export const addStockMovement = async (
-  businessId,
-  movementData
-) => {
-  const user = auth.currentUser;
-
-  if (!user) {
-    throw new Error("Please log in first.");
-  }
-
-  return addDoc(
-    businessCollection(businessId, "stockMovements"),
-    {
-      ...movementData,
-      businessId,
-      createdBy: user.uid,
-      createdAt: serverTimestamp()
-    }
-  );
-};
-
-
-// ==========================================
-// 9. SALES HELPERS
-// ==========================================
-
-// Get sales based on user role
-
-export const getSales = async (businessId, role) => {
-  const user = auth.currentUser;
-
-  if (!user) {
-    throw new Error("Please log in first.");
-  }
-
-  const salesRef = businessCollection(businessId, "sales");
-
-  const salesQuery =
-    role === "manager"
-      ? query(salesRef, orderBy("createdAt", "desc"))
-      : query(
-          salesRef,
-          where("createdBy", "==", user.uid),
-          orderBy("createdAt", "desc")
-        );
-
-  const snapshot = await getDocs(salesQuery);
-
-  return snapshot.docs.map((item) => ({
-    id: item.id,
-    ...item.data()
-  }));
-};
-
-
-// Add sale record
-
-export const addSale = async (businessId, saleData) => {
-  const user = auth.currentUser;
-
-  if (!user) {
-    throw new Error("Please log in first.");
-  }
-
-  return addDoc(
-    businessCollection(businessId, "sales"),
-    {
-      ...saleData,
-      businessId,
-      createdBy: user.uid,
-      createdAt: serverTimestamp()
-    }
-  );
-};
-
-
-// ==========================================
-// 10. DAILY SALES HELPERS
-// ==========================================
-
-// Get daily sales
-
-export const getDailySales = async (businessId, role) => {
-  const user = auth.currentUser;
-
-  if (!user) {
-    throw new Error("Please log in first.");
-  }
-
-  const dailySalesRef = businessCollection(
-    businessId,
-    "dailySales"
-  );
-
-  const dailySalesQuery =
-    role === "manager"
-      ? query(
-          dailySalesRef,
-          orderBy("date", "desc")
-        )
-      : query(
-          dailySalesRef,
-          where("createdBy", "==", user.uid),
-          orderBy("date", "desc")
-        );
-
-  const snapshot = await getDocs(dailySalesQuery);
-
-  return snapshot.docs.map((item) => ({
-    id: item.id,
-    ...item.data()
-  }));
-};
-
-
-// ==========================================
-// 11. PURCHASES HELPERS
-// ==========================================
-
-// Get purchases
-
-export const getPurchases = async (businessId) => {
-  const snapshot = await getDocs(
-    businessCollection(businessId, "purchases")
-  );
-
-  return snapshot.docs.map((item) => ({
-    id: item.id,
-    ...item.data()
-  }));
-};
-
-
-// Add purchase record
-
-export const addPurchase = async (
-  businessId,
-  purchaseData
-) => {
-  return addDoc(
-    businessCollection(businessId, "purchases"),
-    {
-      ...purchaseData,
-      businessId,
-      createdAt: serverTimestamp()
-    }
-  );
-};
-
-
-// ==========================================
-// 12. SUPPLIERS HELPERS
-// ==========================================
-
-// Get suppliers
-
-export const getSuppliers = async (businessId) => {
-  const snapshot = await getDocs(
-    businessCollection(businessId, "suppliers")
-  );
-
-  return snapshot.docs.map((item) => ({
-    id: item.id,
-    ...item.data()
-  }));
-};
-
-
-// Add supplier
-
-export const addSupplier = async (
-  businessId,
-  supplierData
-) => {
-  return addDoc(
-    businessCollection(businessId, "suppliers"),
-    {
-      ...supplierData,
-      businessId,
-      createdAt: serverTimestamp()
-    }
-  );
-};
-
-
-// ==========================================
-// 13. CATEGORIES HELPERS
-// ==========================================
-
-// Get categories
-
-export const getCategories = async (businessId) => {
-  const snapshot = await getDocs(
-    businessCollection(businessId, "categories")
-  );
-
-  return snapshot.docs.map((item) => ({
-    id: item.id,
-    ...item.data()
-  }));
-};
-
-
-// Add category
-
-export const addCategory = async (
-  businessId,
-  categoryData
-) => {
-  return addDoc(
-    businessCollection(businessId, "categories"),
-    {
-      ...categoryData,
-      businessId,
-      createdAt: serverTimestamp()
-    }
-  );
-};
-
-
-// ==========================================
-// 14. PROFILE & SETTINGS HELPERS
-// ==========================================
-
-// Update user profile
-
-export const updateUserProfile = async (
-  uid,
-  profileData
-) => {
-  return updateDoc(
-    doc(db, "users", uid),
-    {
-      ...profileData,
-      updatedAt: serverTimestamp()
-    }
-  );
-};
-
-
-// Update personal preferences
-
-export const updateUserPreferences = async (
-  businessId,
-  uid,
-  preferences
-) => {
-  if (auth.currentUser?.uid !== uid) {
-    throw new Error(
-      "You can only update your own preferences."
-    );
-  }
-
-  return setDoc(
-    doc(db, "businesses", businessId, "userPreferences", uid),
-    {
-      ...preferences,
-      updatedAt: serverTimestamp()
-    },
-    { merge: true }
-  );
-};
-
-
-// ==========================================
-// 15. STORAGE HELPERS
-// ==========================================
-
-// Upload product image
-
-export const uploadProductImage = async (
-  file,
-  businessId
-) => {
-  if (!file) {
-    throw new Error("Please select an image.");
-  }
-
-  const imageRef = ref(
-    storage,
-    `businesses/${businessId}/products/${Date.now()}-${file.name}`
-  );
-
-  await uploadBytes(imageRef, file);
-
-  return getDownloadURL(imageRef);
-};
-
-
-// Upload profile image
-
-export const uploadProfileImage = async (file, uid) => {
-  if (!file) {
-    throw new Error("Please select an image.");
-  }
-
-  const imageRef = ref(
-    storage,
-    `users/${uid}/profile-${Date.now()}-${file.name}`
-  );
-
-  await uploadBytes(imageRef, file);
-
-  return getDownloadURL(imageRef);
-};
-
-
-// Delete image
-
-export const deleteImage = async (imagePath) => {
-  return deleteObject(
-    ref(storage, imagePath)
-  );
-};
+  return { id: saleRef.id, ...sale, createdAt: new Date() }; // used for the receipt
+}
+
+export async function recordPurchase({ supplier, productId, qty, unitCost }, user) {
+  const ref = doc(collection(db, "purchases"));
+  await runTransaction(db, async (tx) => {
+    const pRef = doc(db, "products", productId);
+    const s = await tx.get(pRef);
+    const p = s.data();
+    tx.update(pRef, { stock: increment(qty), costPrice: unitCost, updatedAt: serverTimestamp() });
+    movement(tx, ref.id, {
+      productId, productName: p.name, type: "in", reason: "purchase", qty,
+      balanceAfter: p.stock + qty, by: user.id, byName: user.name,
+    });
+    tx.set(ref, {
+      supplierId: supplier.id, supplierName: supplier.name, productId, productName: p.name,
+      qty, unitCost, total: qty * unitCost, date: today(), by: user.id, byName: user.name, createdAt: serverTimestamp(),
+    });
+  });
+}

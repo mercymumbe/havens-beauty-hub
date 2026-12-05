@@ -1,49 +1,80 @@
-
 import { useState } from "react";
-import { Sparkles, User, Mail, Lock, ArrowRight } from "lucide-react";
-import { Link } from "react-router-dom";
-import { registerStaff } from "../firebase";
+import { Link, useNavigate } from "react-router-dom";
+import { registerUser, authMessage } from "../firebase";
+
+import {
+  Sparkles,
+  User,
+  Mail,
+  Phone,
+  Lock,
+  ArrowRight,
+  Eye,
+  EyeOff,
+  CheckCircle,
+} from "lucide-react";
+
+// Shared input wrapper so every field looks the same as the Login page
+function Field({ label, icon: Icon, children }) {
+  return (
+    <div>
+      <label className="mb-2 block text-sm font-medium text-[#32104F]">
+        {label}
+      </label>
+      <div className="flex items-center rounded-lg border border-purple-100 px-4 focus-within:border-[#6D28A8]">
+        <Icon size={18} className="text-[#A855C9]" />
+        {children}
+      </div>
+    </div>
+  );
+}
+
+const inputClass = "w-full bg-transparent px-3 py-3 text-sm outline-none";
 
 function Register() {
-  const [fullName, setFullName] = useState("");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
+  const navigate = useNavigate();
 
+  const [form, setForm] = useState({
+    name: "",
+    email: "",
+    phone: "",
+    password: "",
+    confirm: "",
+  });
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
   const [loading, setLoading] = useState(false);
+  const [pending, setPending] = useState(false);
 
-  // Handle Staff Registration
+  const set = (key) => (e) => setForm({ ...form, [key]: e.target.value });
+
+  // ==========================================
+  // HANDLE REGISTRATION
+  // First account ever registered = manager (active immediately).
+  // Every later account = staff, inactive until a manager approves it.
+  // ==========================================
+
   const handleRegister = async (e) => {
     e.preventDefault();
 
+    if (loading) return;
+
     setError("");
-    setSuccess("");
 
-    const trimmedName = fullName.trim();
-    const trimmedEmail = email.trim().toLowerCase();
+    const name = form.name.trim();
+    const email = form.email.trim().toLowerCase();
 
-    // Validate full name
-    if (!trimmedName) {
-      setError("Please enter your full name.");
+    if (!name || !email || !form.password) {
+      setError("Please fill in your name, email and password.");
       return;
     }
 
-    // Validate email
-    if (!trimmedEmail) {
-      setError("Please enter your email address.");
+    if (form.password.length < 6) {
+      setError("Password must be at least 6 characters.");
       return;
     }
 
-    // Validate password
-    if (password.length < 6) {
-      setError("Password must contain at least 6 characters.");
-      return;
-    }
-
-    // Confirm password
-    if (password !== confirmPassword) {
+    if (form.password !== form.confirm) {
       setError("Passwords do not match.");
       return;
     }
@@ -51,202 +82,197 @@ function Register() {
     try {
       setLoading(true);
 
-      // Register staff through Firebase Cloud Function.
-      // Role and status are assigned securely by the backend.
-      await registerStaff({
-        fullName: trimmedName,
-        email: trimmedEmail,
-        password
+      const role = await registerUser({
+        name,
+        email,
+        phone: form.phone.trim(),
+        password: form.password,
       });
 
-      setSuccess(
-        "Registration submitted successfully! Your account is awaiting manager approval."
-      );
-
-      // Clear form after successful registration
-      setFullName("");
-      setEmail("");
-      setPassword("");
-      setConfirmPassword("");
-
+      if (role === "manager") {
+        navigate("/manager/dashboard", { replace: true });
+      } else {
+        setPending(true); // staff must wait for approval
+      }
     } catch (err) {
       console.error("Registration error:", err);
 
-      if (err.code === "functions/already-exists") {
-        setError("This email address is already registered.");
-      } else if (err.code === "functions/invalid-argument") {
-        setError("Please check your registration details.");
-      } else if (err.code === "functions/resource-exhausted") {
-        setError("Too many registration attempts. Please try again later.");
-      } else if (err.code === "auth/email-already-in-use") {
-        setError("This email address is already registered.");
-      } else if (err.code === "auth/invalid-email") {
-        setError("Please enter a valid email address.");
+      if (err.code === "auth/network-request-failed") {
+        setError("Network error. Please check your internet connection.");
       } else {
-        setError(
-          err.message || "Registration failed. Please try again."
-        );
+        setError(authMessage(err) || "Registration failed. Please try again.");
       }
-
     } finally {
       setLoading(false);
     }
   };
 
-  return (
-    <main className="min-h-screen bg-[#FAF7FC] px-5 py-10">
+  // ==========================================
+  // STAFF: WAITING FOR APPROVAL SCREEN
+  // ==========================================
 
-      <section className="mx-auto w-full max-w-xl overflow-hidden rounded-2xl bg-white shadow-xl">
+  if (pending) {
+    return (
+      <main className="min-h-screen bg-[#FAF7FC] px-5 py-12">
+        <section className="mx-auto max-w-md rounded-2xl border border-purple-100 bg-white p-7 text-center shadow-lg sm:p-10">
+          <CheckCircle size={44} className="mx-auto text-[#D6A84F]" />
 
-        {/* Branding Section */}
-        <div className="bg-[#32104F] p-8 text-center text-white sm:p-10">
-
-          <div className="mb-5">
-            <Sparkles size={32} className="mx-auto text-[#D6A84F]" />
-          </div>
-
-          <h1 className="text-xl font-bold tracking-wide">
-            HAVENS BEAUTY HUB
-          </h1>
-
-        </div>
-
-        {/* Registration Form */}
-        <div className="p-7 sm:p-10">
-
-          <h2 className="text-2xl font-bold text-[#32104F]">
-            Create Account
+          <h2 className="mt-4 text-lg font-bold text-[#32104F]">
+            Account Created
           </h2>
 
-          {/* Error Message */}
-          {error && (
-            <div className="mt-5 rounded-lg bg-red-50 p-3 text-sm text-red-600">
-              {error}
-            </div>
-          )}
-
-          {/* Success Message */}
-          {success && (
-            <div className="mt-5 rounded-lg bg-green-50 p-3 text-sm text-green-700">
-              {success}
-            </div>
-          )}
-
-          <form onSubmit={handleRegister} className="mt-7 space-y-5">
-
-            {/* Full Name */}
-            <div>
-              <label className="mb-2 block text-sm font-medium text-[#32104F]">
-                Full Name
-              </label>
-
-              <div className="rounded-lg border border-purple-100 px-4 py-3 focus-within:border-[#6D28A8]">
-                <User size={18} className="mb-2 text-[#A855C9]" />
-
-                <input
-                  type="text"
-                  placeholder="Enter your full name"
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  required
-                  autoComplete="name"
-                  className="w-full bg-transparent text-sm outline-none"
-                />
-              </div>
-            </div>
-
-            {/* Email */}
-            <div>
-              <label className="mb-2 block text-sm font-medium text-[#32104F]">
-                Email Address
-              </label>
-
-              <div className="rounded-lg border border-purple-100 px-4 py-3 focus-within:border-[#6D28A8]">
-                <Mail size={18} className="mb-2 text-[#A855C9]" />
-
-                <input
-                  type="email"
-                  placeholder="Enter your email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  required
-                  autoComplete="email"
-                  className="w-full bg-transparent text-sm outline-none"
-                />
-              </div>
-            </div>
-
-            {/* Password */}
-            <div>
-              <label className="mb-2 block text-sm font-medium text-[#32104F]">
-                Password
-              </label>
-
-              <div className="rounded-lg border border-purple-100 px-4 py-3 focus-within:border-[#6D28A8]">
-                <Lock size={18} className="mb-2 text-[#A855C9]" />
-
-                <input
-                  type="password"
-                  placeholder="Create a password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  required
-                  minLength={6}
-                  autoComplete="new-password"
-                  className="w-full bg-transparent text-sm outline-none"
-                />
-              </div>
-            </div>
-
-            {/* Confirm Password */}
-            <div>
-              <label className="mb-2 block text-sm font-medium text-[#32104F]">
-                Confirm Password
-              </label>
-
-              <div className="rounded-lg border border-purple-100 px-4 py-3 focus-within:border-[#6D28A8]">
-                <Lock size={18} className="mb-2 text-[#A855C9]" />
-
-                <input
-                  type="password"
-                  placeholder="Confirm your password"
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  required
-                  minLength={6}
-                  autoComplete="new-password"
-                  className="w-full bg-transparent text-sm outline-none"
-                />
-              </div>
-            </div>
-
-            {/* Register Button */}
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full rounded-lg bg-[#6D28A8] py-3 text-sm font-semibold text-white transition hover:bg-[#32104F] disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {loading ? "Creating Account..." : "Create Account"}
-
-              {!loading && (
-                <ArrowRight size={18} className="ml-2 inline" />
-              )}
-            </button>
-
-          </form>
-
-          {/* Login Link */}
-          <p className="mt-7 text-center text-sm text-gray-500">
-            Already have an account?{" "}
-            <Link
-              to="/login"
-              className="font-semibold text-[#6D28A8] hover:text-[#32104F]"
-            >
-              Login
-            </Link>
+          <p className="mt-2 text-sm text-gray-500">
+            Your account is awaiting manager approval. You will be able to log
+            in once a manager activates it.
           </p>
 
+          <Link
+            to="/login"
+            className="mt-8 inline-block w-full rounded-lg bg-[#6D28A8] px-6 py-3 text-sm font-semibold text-white transition hover:bg-[#32104F]"
+          >
+            Back to Login
+          </Link>
+        </section>
+      </main>
+    );
+  }
+
+  // ==========================================
+  // REGISTER PAGE
+  // ==========================================
+
+  return (
+    <main className="min-h-screen bg-[#FAF7FC] px-5 py-12">
+
+      {/* Logo */}
+      <div className="mx-auto mb-10 max-w-md text-center">
+        <Link to="/" className="inline-block">
+          <div className="mb-3 inline-block rounded-xl bg-[#32104F] p-3 text-[#D6A84F]">
+            <Sparkles size={30} />
+          </div>
+
+          <h1 className="text-xl font-bold tracking-wide text-[#32104F]">
+            HAVENS BEAUTY HUB
+          </h1>
+        </Link>
+      </div>
+
+      {/* Register Card */}
+      <section className="mx-auto max-w-md rounded-2xl border border-purple-100 bg-white p-7 shadow-lg sm:p-10">
+
+        <div className="text-center">
+          <h2 className="text-sm font-semibold text-[#D6A84F]">
+            CREATE YOUR ACCOUNT
+          </h2>
+
+          <p className="mt-2 text-sm text-gray-500">
+            The first account registered becomes the manager. Other accounts
+            are staff and need manager approval before logging in.
+          </p>
         </div>
+
+        {/* Error Message */}
+        {error && (
+          <div
+            role="alert"
+            className="mt-6 rounded-lg bg-red-50 p-3 text-sm text-red-600"
+          >
+            {error}
+          </div>
+        )}
+
+        <form onSubmit={handleRegister} className="mt-8 space-y-5">
+
+          <Field label="Full Name" icon={User}>
+            <input
+              type="text"
+              placeholder="Enter your full name"
+              value={form.name}
+              onChange={set("name")}
+              required
+              autoComplete="name"
+              className={inputClass}
+            />
+          </Field>
+
+          <Field label="Email Address" icon={Mail}>
+            <input
+              type="email"
+              placeholder="Enter your email"
+              value={form.email}
+              onChange={set("email")}
+              required
+              autoComplete="email"
+              className={inputClass}
+            />
+          </Field>
+
+          <Field label="Phone Number (optional)" icon={Phone}>
+            <input
+              type="tel"
+              placeholder="Enter your phone number"
+              value={form.phone}
+              onChange={set("phone")}
+              autoComplete="tel"
+              className={inputClass}
+            />
+          </Field>
+
+          <Field label="Password" icon={Lock}>
+            <input
+              type={showPassword ? "text" : "password"}
+              placeholder="At least 6 characters"
+              value={form.password}
+              onChange={set("password")}
+              required
+              minLength={6}
+              autoComplete="new-password"
+              className={inputClass}
+            />
+
+            <button
+              type="button"
+              onClick={() => setShowPassword(!showPassword)}
+              className="text-gray-400 hover:text-[#6D28A8]"
+              aria-label={showPassword ? "Hide password" : "Show password"}
+            >
+              {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+            </button>
+          </Field>
+
+          <Field label="Confirm Password" icon={Lock}>
+            <input
+              type={showPassword ? "text" : "password"}
+              placeholder="Re-enter your password"
+              value={form.confirm}
+              onChange={set("confirm")}
+              required
+              autoComplete="new-password"
+              className={inputClass}
+            />
+          </Field>
+
+          <button
+            type="submit"
+            disabled={loading}
+            className="w-full rounded-lg bg-[#6D28A8] px-6 py-3 text-sm font-semibold text-white transition hover:bg-[#32104F] disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {loading ? "Creating Account..." : "Create Account"}
+
+            {!loading && <ArrowRight className="ml-2 inline" size={18} />}
+          </button>
+        </form>
+
+        {/* Login Link */}
+        <p className="mt-8 text-center text-sm text-gray-500">
+          Already have an account?{" "}
+          <Link
+            to="/login"
+            className="font-semibold text-[#6D28A8] hover:text-[#32104F]"
+          >
+            Login
+          </Link>
+        </p>
       </section>
     </main>
   );
