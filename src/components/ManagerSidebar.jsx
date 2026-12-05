@@ -1,7 +1,7 @@
 
 import { NavLink, useNavigate } from "react-router-dom";
 import { signOut } from "firebase/auth";
-import { auth } from "../../firebase";
+import { auth } from "../firebase";
 
 import {
   Sparkles,
@@ -18,7 +18,7 @@ import {
   UserCheck,
   Settings,
   UserRound,
-  LogOut,
+  
 } from "lucide-react";
 
 const menuItems = [
@@ -168,8 +168,7 @@ function ManagerSidebar({ currentUser, onNavigate }) {
           onClick={handleLogout}
           className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm text-purple-200 transition hover:bg-white/10 hover:text-white"
         >
-          <LogOut size={17} />
-          Sign Out
+          Log Out
         </button>
       </div>
 
