@@ -22,6 +22,7 @@ import Register from "./components/Register";
 // Manager pages and layouts
 import ManagerLayout from "./layouts/ManagerLayout";
 import ManagerDashboard from "./pages/ManagerDashboard";
+import Products from "./pages/Products";
 
 // ==========================================
 // STAFF DASHBOARD
@@ -319,6 +320,10 @@ function App() {
               path="dashboard"
               element={<ManagerDashboard />}
             />
+            <Route
+      path="products"
+      element={<Products />}
+    />
 
           </Route>
 
