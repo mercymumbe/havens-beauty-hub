@@ -24,6 +24,7 @@ import ManagerLayout from "./layouts/ManagerLayout";
 import ManagerDashboard from "./pages/ManagerDashboard";
 import Products from "./pages/Products";
 import StockMovements from "./pages/StockMovements";
+import Sales from "./pages/Sales";
 
 // ==========================================
 // STAFF DASHBOARD
@@ -329,6 +330,7 @@ function App() {
   path="stock-movements"
   element={<StockMovements />}
 />
+<Route path="sales" element={<Sales />} />
           </Route>
 
         </Route>
