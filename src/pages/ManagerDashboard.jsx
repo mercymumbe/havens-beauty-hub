@@ -58,18 +58,11 @@ function ManagerDashboard() {
       <div className="mb-7 flex flex-wrap items-center justify-between gap-4">
 
         <div>
-          <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-purple-500">
-            Business Management
-          </p>
-
+         
           <h1 className="text-2xl font-bold text-[#32104F] md:text-3xl">
             Dashboard
           </h1>
 
-          <p className="mt-2 text-sm text-gray-500">
-            Business summary across cosmetic stock valuation,
-            daily sales, and profit margins.
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
@@ -272,20 +265,11 @@ function ManagerDashboard() {
             No stock movements recorded
           </h3>
 
-          <p className="mt-2 max-w-sm text-sm text-gray-400">
-            Stock purchases, sales deductions and adjustments
-            will appear here when recorded.
-          </p>
 
         </div>
 
       </section>
 
-      {/* Footer */}
-      <footer className="mt-7 flex flex-wrap items-center justify-between gap-3 text-xs text-gray-400">
-        <span>Havens Beauty Hub · Manager Workspace</span>
-        <span>Inventory and business management</span>
-      </footer>
 
     </div>
   );
