@@ -19,26 +19,13 @@ import LandingPage from "./pages/LandingPage";
 import Login from "./components/Login";
 import Register from "./components/Register";
 
-// Manager Layout
+// Manager pages and layouts
 import ManagerLayout from "./layouts/ManagerLayout";
+import ManagerDashboard from "./pages/ManagerDashboard";
 
 // ==========================================
-// DASHBOARDS
+// STAFF DASHBOARD
 // ==========================================
-
-function ManagerDashboard() {
-  return (
-    <main className="min-h-full">
-      <h1 className="text-2xl font-bold text-[#32104F]">
-        Manager Dashboard
-      </h1>
-
-      <p className="mt-2 text-gray-500">
-        Welcome to the Havens Beauty Hub management portal.
-      </p>
-    </main>
-  );
-}
 
 function StaffDashboard() {
   return (
@@ -62,11 +49,13 @@ function LoadingScreen() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-[#FAF7FC]">
       <div className="text-center">
-        <div className="mx-auto mb-4 h-10 w-10 animate-spin rounded-full border-4 border-purple-200 border-t-[#6D28A8]"></div>
+
+        <div className="mx-auto mb-4 h-10 w-10 animate-spin rounded-full border-4 border-purple-200 border-t-[#6D28A8]" />
 
         <p className="text-sm font-medium text-[#32104F]">
           Loading your account...
         </p>
+
       </div>
     </div>
   );
@@ -78,6 +67,7 @@ function LoadingScreen() {
 
 const getDashboardPath = (user) => {
   if (user?.role === "manager") return "/manager/dashboard";
+
   if (user?.role === "staff") return "/staff/dashboard";
 
   return "/login";
@@ -91,7 +81,12 @@ function PublicRoute({ currentUser, loading }) {
   if (loading) return <LoadingScreen />;
 
   if (currentUser) {
-    return <Navigate to={getDashboardPath(currentUser)} replace />;
+    return (
+      <Navigate
+        to={getDashboardPath(currentUser)}
+        replace
+      />
+    );
   }
 
   return <Outlet />;
@@ -109,7 +104,12 @@ function RoleRoute({ currentUser, loading, allowedRole }) {
   }
 
   if (currentUser.role !== allowedRole) {
-    return <Navigate to={getDashboardPath(currentUser)} replace />;
+    return (
+      <Navigate
+        to={getDashboardPath(currentUser)}
+        replace
+      />
+    );
   }
 
   return <Outlet />;
@@ -131,78 +131,96 @@ function App() {
   useEffect(() => {
     let isMounted = true;
 
-    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const wait = (ms) =>
+      new Promise((resolve) => setTimeout(resolve, ms));
 
-    const fetchProfile = async (u) => {
+    const fetchProfile = async (firebaseUser) => {
       for (let i = 0; i < 6; i++) {
-        const snap = await getDoc(doc(db, "users", u.uid));
+        const snapshot = await getDoc(
+          doc(db, "users", firebaseUser.uid)
+        );
 
-        if (snap.exists()) return snap.data();
+        if (snapshot.exists()) {
+          return snapshot.data();
+        }
 
         await wait(500);
 
-        if (auth.currentUser?.uid !== u.uid) return null;
+        if (auth.currentUser?.uid !== firebaseUser.uid) {
+          return null;
+        }
       }
 
       return null;
     };
 
-    const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
-      if (!isMounted) return;
+    const unsubscribe = onAuthStateChanged(
+      auth,
+      async (firebaseUser) => {
+        if (!isMounted) return;
 
-      setAuthError("");
+        setAuthError("");
 
-      // No authenticated user
-      if (!firebaseUser) {
-        setCurrentUser(null);
-        setLoading(false);
-        return;
-      }
-
-      try {
-        const profile = await fetchProfile(firebaseUser);
-
-        // Check whether a newer authentication change has occurred
-        if (!isMounted || auth.currentUser?.uid !== firebaseUser.uid) return;
-
-        const approved =
-          profile?.active === true || profile?.status === "active";
-
-        if (
-          !profile ||
-          !["manager", "staff"].includes(profile.role) ||
-          !approved
-        ) {
-          await signOut(auth);
-
+        if (!firebaseUser) {
           setCurrentUser(null);
           setLoading(false);
-
           return;
         }
 
-        setCurrentUser({
-          uid: firebaseUser.uid,
-          email: firebaseUser.email,
-          ...profile,
-        });
+        setLoading(true);
 
-        setLoading(false);
+        try {
+          const profile = await fetchProfile(firebaseUser);
 
-      } catch (error) {
-        console.error("Authentication error:", error);
+          if (
+            !isMounted ||
+            auth.currentUser?.uid !== firebaseUser.uid
+          ) {
+            return;
+          }
 
-        if (isMounted) {
-          setCurrentUser(null);
+          const approved =
+            profile?.active === true ||
+            profile?.status === "active";
 
-          setAuthError(
-            "Unable to verify your account. Please check your connection and try again."
-          );
+          if (
+            !profile ||
+            !["manager", "staff"].includes(profile.role) ||
+            !approved
+          ) {
+            await signOut(auth);
+
+            if (isMounted) {
+              setCurrentUser(null);
+              setLoading(false);
+            }
+
+            return;
+          }
+
+          setCurrentUser({
+            uid: firebaseUser.uid,
+            email: firebaseUser.email,
+            ...profile,
+          });
 
           setLoading(false);
+
+        } catch (error) {
+          console.error("Authentication error:", error);
+
+          if (isMounted) {
+            setCurrentUser(null);
+
+            setAuthError(
+              "Unable to verify your account. Please check your connection and try again."
+            );
+
+            setLoading(false);
+          }
         }
       }
-    });
+    );
 
     return () => {
       isMounted = false;
@@ -217,6 +235,7 @@ function App() {
   if (authError) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-[#FAF7FC] px-5">
+
         <div className="max-w-md rounded-2xl bg-white p-8 text-center shadow-lg">
 
           <h2 className="text-xl font-bold text-[#32104F]">
@@ -235,6 +254,7 @@ function App() {
           </button>
 
         </div>
+
       </main>
     );
   }
@@ -245,12 +265,16 @@ function App() {
 
   return (
     <BrowserRouter>
+
       <Routes>
 
-        {/* Landing Page */}
-        <Route path="/" element={<LandingPage />} />
+        {/* PUBLIC LANDING PAGE */}
+        <Route
+          path="/"
+          element={<LandingPage />}
+        />
 
-        {/* Public Routes */}
+        {/* PUBLIC AUTHENTICATION ROUTES */}
         <Route
           element={
             <PublicRoute
@@ -259,8 +283,15 @@ function App() {
             />
           }
         >
-          <Route path="/login" element={<Login />} />
-          <Route path="/register" element={<Register />} />
+          <Route
+            path="/login"
+            element={<Login />}
+          />
+
+          <Route
+            path="/register"
+            element={<Register />}
+          />
         </Route>
 
         {/* ================================== */}
@@ -276,17 +307,21 @@ function App() {
             />
           }
         >
+
           <Route
             path="/manager"
             element={
               <ManagerLayout currentUser={currentUser} />
             }
           >
+
             <Route
               path="dashboard"
               element={<ManagerDashboard />}
             />
+
           </Route>
+
         </Route>
 
         {/* ================================== */}
@@ -302,10 +337,12 @@ function App() {
             />
           }
         >
+
           <Route
             path="/staff/dashboard"
             element={<StaffDashboard />}
           />
+
         </Route>
 
         {/* ================================== */}
@@ -323,18 +360,22 @@ function App() {
                 replace
               />
             ) : (
-              <Navigate to="/login" replace />
+              <Navigate
+                to="/login"
+                replace
+              />
             )
           }
         />
 
-        {/* Unknown Routes */}
+        {/* UNKNOWN ROUTES */}
         <Route
           path="*"
           element={<Navigate to="/" replace />}
         />
 
       </Routes>
+
     </BrowserRouter>
   );
 }
