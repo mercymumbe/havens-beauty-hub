@@ -1,852 +1,906 @@
 
 import { useEffect, useMemo, useState } from "react";
+
 import {
-  addDoc,
   collection,
   doc,
+  getDoc,
   onSnapshot,
   query,
-  runTransaction,
-  serverTimestamp,
   where,
 } from "firebase/firestore";
 
 import { auth, db } from "../firebase";
 
 import {
-  ArrowDownToLine,
-  ArrowUpFromLine,
-  RefreshCw,
+  ArrowDownCircle,
+  ArrowUpCircle,
   Search,
   Package,
-  History,
+  ShoppingCart,
+  ClipboardList,
   AlertTriangle,
-  CheckCircle,
-  XCircle,
-  Plus,
-  X,
   Loader2,
-  Boxes,
+  CalendarDays,
+  X,
+  RefreshCw,
+  History,
 } from "lucide-react";
 
-const initialForm = {
-  productId: "",
-  type: "Stock In",
-  quantity: "",
-  reason: "",
-  reference: "",
+// --------------------------------------------------
+// HELPERS
+// --------------------------------------------------
+
+const getDate = (timestamp) => {
+  if (!timestamp) return null;
+
+  if (timestamp?.toDate) return timestamp.toDate();
+
+  if (timestamp instanceof Date) return timestamp;
+
+  if (typeof timestamp === "number") return new Date(timestamp);
+
+  if (typeof timestamp === "string") {
+    const date = new Date(timestamp);
+    return Number.isNaN(date.getTime()) ? null : date;
+  }
+
+  return null;
 };
 
-const movementTypes = [
-  "Stock In",
-  "Sale",
-  "Stock Out",
-  "Adjustment",
-];
-
-const money = (value) =>
-  `KSh ${Number(value || 0).toLocaleString("en-KE", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })}`;
-
 const formatDate = (timestamp) => {
-  if (!timestamp) return "Just now";
+  const date = getDate(timestamp);
 
-  const date = timestamp.toDate
-    ? timestamp.toDate()
-    : new Date(timestamp);
+  if (!date) return "—";
 
-  if (Number.isNaN(date.getTime())) return "Unknown date";
-
-  return date.toLocaleString("en-KE", {
-    dateStyle: "medium",
-    timeStyle: "short",
+  return date.toLocaleDateString("en-KE", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
   });
 };
 
-function StockMovements() {
-  const managerId = auth.currentUser?.uid;
+const formatTime = (timestamp) => {
+  const date = getDate(timestamp);
 
-  const [products, setProducts] = useState([]);
+  if (!date) return "";
+
+  return date.toLocaleTimeString("en-KE", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+};
+
+const getMovementCategory = (movement) => {
+  const type = String(movement.type || "").toLowerCase();
+  const reason = String(movement.reason || "").toLowerCase();
+  const reference = String(movement.reference || "").toLowerCase();
+
+  if (
+    type.includes("purchase") ||
+    reason.includes("purchase received") ||
+    reason.includes("purchase:") ||
+    reference.includes("purchase")
+  ) {
+    return "Purchase Received";
+  }
+
+  if (
+    type.includes("sale") ||
+    reason.includes("sale") ||
+    reference.includes("sale")
+  ) {
+    return "Sale";
+  }
+
+  if (type.includes("stock in")) return "Stock In";
+
+  if (type.includes("stock out")) return "Stock Out";
+
+  if (type.includes("return")) return "Stock In";
+
+  return movement.type || "Other";
+};
+
+const getMovementStyle = (category) => {
+  switch (category) {
+    case "Purchase Received":
+    case "Stock In":
+      return {
+        color: "bg-emerald-50 text-emerald-700",
+        icon: ArrowDownCircle,
+        direction: "IN",
+      };
+
+    case "Sale":
+    case "Stock Out":
+      return {
+        color: "bg-red-50 text-red-700",
+        icon: ArrowUpCircle,
+        direction: "OUT",
+      };
+
+    default:
+      return {
+        color: "bg-gray-100 text-gray-700",
+        icon: ClipboardList,
+        direction: "—",
+      };
+  }
+};
+
+// --------------------------------------------------
+// STOCK MOVEMENTS COMPONENT
+// --------------------------------------------------
+
+const StockMovements = () => {
+  const [managerId, setManagerId] = useState("");
   const [movements, setMovements] = useState([]);
 
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-
   const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
-
-  const [showForm, setShowForm] = useState(false);
-  const [form, setForm] = useState(initialForm);
 
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState("All");
+  const [dateFilter, setDateFilter] = useState("");
 
-  // Listen to this manager's products and movement history.
+  // --------------------------------------------------
+  // IDENTIFY MANAGER ACCOUNT
+  // --------------------------------------------------
+
   useEffect(() => {
-    if (!managerId) {
-      setError("Please log in before recording stock movements.");
-      setLoading(false);
-      return;
-    }
+    const resolveManager = async () => {
+      const uid = auth.currentUser?.uid;
 
-    const productsQuery = query(
-      collection(db, "products"),
-      where("managerId", "==", managerId)
-    );
+      if (!uid) {
+        setError("Please sign in again to view stock movements.");
+        setLoading(false);
+        return;
+      }
+
+      try {
+        const userSnapshot = await getDoc(doc(db, "users", uid));
+
+        if (userSnapshot.exists()) {
+          const userData = userSnapshot.data();
+          setManagerId(userData.managerId || uid);
+        } else {
+          setManagerId(uid);
+        }
+      } catch (err) {
+        console.error("Manager identification error:", err);
+        setError("Unable to identify your inventory account.");
+        setLoading(false);
+      }
+    };
+
+    resolveManager();
+  }, []);
+
+  // --------------------------------------------------
+  // FIRESTORE LISTENER
+  // --------------------------------------------------
+
+  useEffect(() => {
+    if (!managerId) return;
 
     const movementsQuery = query(
       collection(db, "stockMovements"),
       where("managerId", "==", managerId)
     );
 
-    const unsubscribeProducts = onSnapshot(
-      productsQuery,
-      (snapshot) => {
-        setProducts(
-          snapshot.docs.map((item) => ({
-            id: item.id,
-            ...item.data(),
-          }))
-        );
-        setLoading(false);
-      },
-      (err) => {
-        console.error("Products error:", err);
-        setError("Unable to load products. Check your Firestore permissions.");
-        setLoading(false);
-      }
-    );
-
-    const unsubscribeMovements = onSnapshot(
+    const unsubscribe = onSnapshot(
       movementsQuery,
       (snapshot) => {
-        const records = snapshot.docs.map((item) => ({
+        const movementList = snapshot.docs.map((item) => ({
           id: item.id,
           ...item.data(),
         }));
 
-        records.sort((a, b) => {
-          const dateA = a.createdAt?.toMillis?.() || 0;
-          const dateB = b.createdAt?.toMillis?.() || 0;
+        movementList.sort((a, b) => {
+          const dateA = getDate(a.createdAt)?.getTime() || 0;
+          const dateB = getDate(b.createdAt)?.getTime() || 0;
+
           return dateB - dateA;
         });
 
-        setMovements(records);
+        setMovements(movementList);
+        setLoading(false);
+        setError("");
       },
       (err) => {
-        console.error("Movements error:", err);
-        setError("Unable to load movement history. Check your Firestore permissions.");
+        console.error("Stock movements error:", err);
+        setError("Unable to load stock movement history.");
+        setLoading(false);
       }
     );
 
-    return () => {
-      unsubscribeProducts();
-      unsubscribeMovements();
-    };
+    return () => unsubscribe();
   }, [managerId]);
 
-  const selectedProduct = products.find(
-    (product) => product.id === form.productId
-  );
+  // --------------------------------------------------
+  // SUMMARY STATISTICS
+  // --------------------------------------------------
 
-  const setField = (name, value) => {
-    setForm((previous) => ({
-      ...previous,
-      [name]: value,
-    }));
-  };
+  const stats = useMemo(() => {
+    const purchaseReceived = movements.filter(
+      (item) => getMovementCategory(item) === "Purchase Received"
+    );
 
-  const openForm = () => {
-    setError("");
-    setSuccess("");
-    setForm(initialForm);
-    setShowForm(true);
-  };
+    const sales = movements.filter(
+      (item) => getMovementCategory(item) === "Sale"
+    );
 
-  const closeForm = () => {
-    if (saving) return;
-    setShowForm(false);
-    setForm(initialForm);
-  };
+    const stockIn = movements.filter(
+      (item) => getMovementCategory(item) === "Stock In"
+    );
 
-  const handleSubmit = async (event) => {
-    event.preventDefault();
+    const stockOut = movements.filter(
+      (item) => getMovementCategory(item) === "Stock Out"
+    );
 
-    setError("");
-    setSuccess("");
+    return {
+      total: movements.length,
 
-    if (!managerId) {
-      setError("You must be logged in to record a movement.");
-      return;
-    }
+      purchaseReceived: purchaseReceived.reduce(
+        (total, item) => total + Number(item.quantity || 0),
+        0
+      ),
 
-    if (!form.productId) {
-      setError("Please select a product.");
-      return;
-    }
+      sales: sales.reduce(
+        (total, item) => total + Number(item.quantity || 0),
+        0
+      ),
 
-    const quantity = Number(form.quantity);
+      adjustments: stockIn.length + stockOut.length,
+    };
+  }, [movements]);
 
-    if (!Number.isInteger(quantity) || quantity <= 0) {
-      setError("Enter a whole number of pieces greater than zero.");
-      return;
-    }
-
-    if (!form.reason.trim()) {
-      setError("Please provide a reason for this movement.");
-      return;
-    }
-
-    if (!movementTypes.includes(form.type)) {
-      setError("Select a valid movement type.");
-      return;
-    }
-
-    setSaving(true);
-
-    try {
-      const productRef = doc(db, "products", form.productId);
-      const movementRef = doc(collection(db, "stockMovements"));
-
-      await runTransaction(db, async (transaction) => {
-        const productSnapshot = await transaction.get(productRef);
-
-        if (!productSnapshot.exists()) {
-          throw new Error("This product no longer exists.");
-        }
-
-        const product = productSnapshot.data();
-
-        if (product.managerId !== managerId) {
-          throw new Error("You are not allowed to update this product.");
-        }
-
-        const previousQuantity = Number(product.quantity || 0);
-
-        let newQuantity = previousQuantity;
-
-        if (form.type === "Stock In") {
-          newQuantity = previousQuantity + quantity;
-        }
-
-        if (form.type === "Sale" || form.type === "Stock Out") {
-          newQuantity = previousQuantity - quantity;
-        }
-
-        if (form.type === "Adjustment") {
-          // For adjustments, quantity is the actual physical count.
-          newQuantity = quantity;
-        }
-
-        if (newQuantity < 0) {
-          throw new Error(
-            `Insufficient stock. Available quantity: ${previousQuantity} pieces.`
-          );
-        }
-
-        const quantityChanged =
-          newQuantity !== previousQuantity;
-
-        if (!quantityChanged) {
-          throw new Error(
-            "The entered adjustment matches the current stock. No change is needed."
-          );
-        }
-
-        const movementQuantity = Math.abs(
-          newQuantity - previousQuantity
-        );
-
-        transaction.update(productRef, {
-          quantity: newQuantity,
-          updatedAt: serverTimestamp(),
-        });
-
-        transaction.set(movementRef, {
-          productId: form.productId,
-          productName: product.name || "Unnamed product",
-          sku: product.sku || "",
-          companyName: product.companyName || "",
-          type: form.type,
-          quantity: movementQuantity,
-          previousQuantity,
-          newQuantity,
-          reason: form.reason.trim(),
-          reference: form.reference.trim(),
-          managerId,
-          recordedBy: auth.currentUser?.email || managerId,
-          createdAt: serverTimestamp(),
-        });
-      });
-
-      setSuccess("Stock movement recorded and product quantity updated.");
-      setShowForm(false);
-      setForm(initialForm);
-    } catch (err) {
-      console.error("Stock movement error:", err);
-      setError(err.message || "Could not save the stock movement.");
-    } finally {
-      setSaving(false);
-    }
-  };
+  // --------------------------------------------------
+  // FILTER MOVEMENTS
+  // --------------------------------------------------
 
   const filteredMovements = useMemo(() => {
     return movements.filter((movement) => {
-      const searchText = search.toLowerCase();
+      const category = getMovementCategory(movement);
+      const searchText = search.toLowerCase().trim();
 
       const matchesSearch =
-        (movement.productName || "").toLowerCase().includes(searchText) ||
-        (movement.sku || "").toLowerCase().includes(searchText) ||
-        (movement.reason || "").toLowerCase().includes(searchText) ||
-        (movement.reference || "").toLowerCase().includes(searchText);
+        !searchText ||
+        String(movement.productName || "").toLowerCase().includes(searchText) ||
+        String(movement.companyName || "").toLowerCase().includes(searchText) ||
+        String(movement.variant || "").toLowerCase().includes(searchText) ||
+        String(movement.reference || "").toLowerCase().includes(searchText) ||
+        String(movement.reason || "").toLowerCase().includes(searchText) ||
+        String(movement.recordedBy || "").toLowerCase().includes(searchText);
 
       const matchesType =
-        typeFilter === "All" || movement.type === typeFilter;
+        typeFilter === "All" || category === typeFilter;
 
-      return matchesSearch && matchesType;
+      const movementDate = getDate(movement.createdAt);
+
+      const matchesDate =
+        !dateFilter ||
+        (movementDate &&
+          movementDate.toLocaleDateString("en-CA") === dateFilter);
+
+      return matchesSearch && matchesType && matchesDate;
     });
-  }, [movements, search, typeFilter]);
+  }, [movements, search, typeFilter, dateFilter]);
 
-  const totalStockIn = movements
-    .filter((item) => item.type === "Stock In")
-    .reduce((total, item) => total + Number(item.quantity || 0), 0);
+  // --------------------------------------------------
+  // CLEAR FILTERS
+  // --------------------------------------------------
 
-  const totalSales = movements
-    .filter((item) => item.type === "Sale")
-    .reduce((total, item) => total + Number(item.quantity || 0), 0);
-
-  const totalStockOut = movements
-    .filter((item) => item.type === "Stock Out")
-    .reduce((total, item) => total + Number(item.quantity || 0), 0);
-
-  const totalPieces = products.reduce(
-    (total, product) => total + Number(product.quantity || 0),
-    0
-  );
-
-  const typeStyle = (type) => {
-    switch (type) {
-      case "Stock In":
-        return "bg-green-100 text-green-700";
-      case "Sale":
-        return "bg-blue-100 text-blue-700";
-      case "Stock Out":
-        return "bg-red-100 text-red-700";
-      case "Adjustment":
-        return "bg-amber-100 text-amber-700";
-      default:
-        return "bg-gray-100 text-gray-700";
-    }
+  const clearFilters = () => {
+    setSearch("");
+    setTypeFilter("All");
+    setDateFilter("");
   };
 
-  const movementIcon = (type) => {
-    if (type === "Stock In") return <ArrowDownToLine size={17} />;
-    if (type === "Sale") return <ArrowUpFromLine size={17} />;
-    if (type === "Stock Out") return <XCircle size={17} />;
-    return <RefreshCw size={17} />;
-  };
+  const hasFilters = search || typeFilter !== "All" || dateFilter;
+
+  // --------------------------------------------------
+  // LOADING
+  // --------------------------------------------------
+
+  if (loading) {
+    return (
+      <div className="flex min-h-[60vh] items-center justify-center bg-[#f8f7fc] px-4">
+        <div className="flex flex-col items-center gap-3">
+          <Loader2 className="h-10 w-10 animate-spin text-purple-700" />
+
+          <p className="text-center text-sm font-medium text-gray-500">
+            Loading stock movements...
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  // --------------------------------------------------
+  // PAGE UI
+  // --------------------------------------------------
 
   return (
-    <div className="min-h-screen w-full min-w-0 max-w-full overflow-x-hidden bg-[#FAF7FC] p-3 sm:p-4">
-      {/* Header */}
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <p className="text-sm font-medium text-[#7135A0]">
-            Inventory Management
-          </p>
+    <div className="min-h-screen w-full overflow-x-hidden bg-[#f8f7fc] px-3 py-5 sm:px-5 sm:py-6 lg:px-8 lg:py-8">
 
-          <h1 className="text-xl font-bold text-[#321047] sm:text-2xl">
+      <div className="mx-auto w-full max-w-[1600px] space-y-5 sm:space-y-7">
+
+        {/* PAGE HEADER */}
+
+        <div className="flex flex-col gap-2">
+          <h1 className="text-xl font-extrabold tracking-tight text-[#321047] sm:text-2xl lg:text-3xl">
             Stock Movements
           </h1>
 
-          <p className="mt-1 text-sm text-gray-500">
-            Track stock received, sold, removed and adjusted.
-          </p>
         </div>
 
-        <button
-          onClick={openForm}
-          disabled={products.length === 0}
-          className="flex items-center gap-2 rounded-lg bg-[#7135A0] px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-[#321047] disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          <Plus size={18} />
-          Record Movement
-        </button>
-      </div>
+        {/* ERROR */}
 
-      {/* Notifications */}
-      {error && (
-        <div className="mb-4 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-          <AlertTriangle size={18} className="shrink-0" />
-          <span className="flex-1">{error}</span>
-          <button onClick={() => setError("")}>
-            <X size={17} />
-          </button>
-        </div>
-      )}
+        {error && (
+          <div className="flex items-start gap-3 rounded-2xl border border-red-200 bg-red-50 p-3 text-sm text-red-700 sm:p-4">
+            <AlertTriangle size={19} className="mt-0.5 shrink-0" />
 
-      {success && (
-        <div className="mb-4 flex items-start gap-2 rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-700">
-          <CheckCircle size={18} />
-          <span className="flex-1">{success}</span>
-          <button onClick={() => setSuccess("")}>
-            <X size={17} />
-          </button>
-        </div>
-      )}
+            <p className="min-w-0 flex-1 break-words">{error}</p>
 
-      {/* Summary cards */}
-      <div className="mb-5 grid grid-cols-2 gap-3 xl:grid-cols-4">
-        <SummaryCard
-          title="Current Stock"
-          value={`${totalPieces.toLocaleString("en-KE")} pcs`}
-          icon={<Boxes size={19} />}
-          color="purple"
-        />
-
-        <SummaryCard
-          title="Stock Received"
-          value={`${totalStockIn.toLocaleString("en-KE")} pcs`}
-          icon={<ArrowDownToLine size={19} />}
-          color="green"
-        />
-
-        <SummaryCard
-          title="Items Sold"
-          value={`${totalSales.toLocaleString("en-KE")} pcs`}
-          icon={<ArrowUpFromLine size={19} />}
-          color="blue"
-        />
-
-        <SummaryCard
-          title="Stock Removed"
-          value={`${totalStockOut.toLocaleString("en-KE")} pcs`}
-          icon={<XCircle size={19} />}
-          color="red"
-        />
-      </div>
-
-      {/* Empty products warning */}
-      {!loading && products.length === 0 && (
-        <div className="mb-5 rounded-xl border border-amber-200 bg-amber-50 p-4">
-          <div className="flex items-start gap-3">
-            <AlertTriangle className="mt-0.5 text-amber-600" size={21} />
-
-            <div>
-              <h3 className="font-semibold text-amber-900">
-                No products registered yet
-              </h3>
-
-              <p className="mt-1 text-sm text-amber-800">
-                Register your products on the Products page before recording
-                stock movements.
-              </p>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Movement history */}
-      <div className="min-w-0 overflow-hidden rounded-xl border border-purple-100 bg-white shadow-sm">
-        <div className="border-b border-gray-100 p-3 sm:p-4">
-          <div className="mb-4 flex items-center gap-2">
-            <History className="text-[#7135A0]" size={20} />
-            <h2 className="font-bold text-[#321047]">
-              Movement History
-            </h2>
-          </div>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="relative">
-              <Search
-                size={17}
-                className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
-              />
-
-              <input
-                type="text"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Search product, SKU or reason..."
-                className="w-full rounded-lg border border-gray-200 py-2.5 pl-9 pr-3 text-sm outline-none focus:border-[#7135A0]"
-              />
-            </div>
-
-            <select
-              value={typeFilter}
-              onChange={(event) => setTypeFilter(event.target.value)}
-              className="rounded-lg border border-gray-200 px-3 py-2.5 text-sm outline-none focus:border-[#7135A0]"
+            <button
+              onClick={() => setError("")}
+              className="shrink-0 rounded-lg p-1"
+              aria-label="Close error"
             >
-              <option value="All">All movement types</option>
-              {movementTypes.map((type) => (
-                <option key={type} value={type}>
-                  {type}
-                </option>
-              ))}
-            </select>
+              <X size={17} />
+            </button>
           </div>
+        )}
+
+        {/* SUMMARY CARDS */}
+
+        <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 sm:gap-4 xl:grid-cols-4">
+
+          <SummaryCard
+            title="Total Movements"
+            value={stats.total}
+            description="All recorded stock activities"
+            icon={<History size={21} />}
+            color="purple"
+          />
+
+          <SummaryCard
+            title="Stock Received"
+            value={stats.purchaseReceived}
+            description="Units received through purchases"
+            icon={<ArrowDownCircle size={21} />}
+            color="green"
+          />
+
+          <SummaryCard
+            title="Stock Sold"
+            value={stats.sales}
+            description="Units recorded as sales"
+            icon={<ShoppingCart size={21} />}
+            color="blue"
+          />
+
+          <SummaryCard
+            title="Stock Adjustments"
+            value={stats.adjustments}
+            description="Manual stock corrections"
+            icon={<RefreshCw size={21} />}
+            color="orange"
+          />
+
         </div>
 
-        {loading ? (
-          <div className="flex items-center justify-center gap-2 p-10 text-sm text-gray-500">
-            <Loader2 className="animate-spin" size={20} />
-            Loading stock movements...
-          </div>
-        ) : filteredMovements.length === 0 ? (
-          <div className="flex flex-col items-center justify-center px-4 py-12 text-center">
-            <div className="mb-3 rounded-full bg-purple-50 p-4">
-              <Package size={30} className="text-[#7135A0]" />
+        {/* MOVEMENT HISTORY */}
+
+        <div className="w-full overflow-hidden rounded-2xl border border-purple-100 bg-white shadow-sm">
+
+          {/* SECTION HEADER */}
+
+          <div className="p-4 sm:p-5 lg:p-6">
+
+            <div className="flex flex-col gap-4">
+
+              <div>
+                <h2 className="text-base font-bold text-[#321047] sm:text-lg">
+                  Inventory Movement History
+                </h2>
+
+                <p className="mt-1 text-xs text-gray-500 sm:text-sm">
+                  A complete record of stock changes in your business.
+                </p>
+              </div>
+
+              {/* FILTERS */}
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+
+                {/* SEARCH */}
+
+                <div className="relative min-w-0 sm:col-span-2 xl:col-span-1">
+                  <Search
+                    size={18}
+                    className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
+                  />
+
+                  <input
+                    type="text"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Search product or reference..."
+                    className="w-full min-w-0 rounded-xl border border-purple-100 bg-gray-50 py-3 pl-10 pr-3 text-sm outline-none focus:border-purple-500 focus:bg-white focus:ring-4 focus:ring-purple-100"
+                  />
+                </div>
+
+                {/* MOVEMENT TYPE */}
+
+                <select
+                  value={typeFilter}
+                  onChange={(e) => setTypeFilter(e.target.value)}
+                  className="w-full min-w-0 rounded-xl border border-purple-100 bg-gray-50 px-3 py-3 text-sm outline-none focus:border-purple-500 focus:bg-white focus:ring-4 focus:ring-purple-100 sm:px-4"
+                >
+                  <option value="All">All Movement Types</option>
+                  <option value="Purchase Received">Purchase Received</option>
+                  <option value="Sale">Sale</option>
+                  <option value="Stock In">Stock In</option>
+                  <option value="Stock Out">Stock Out</option>
+                </select>
+
+                {/* DATE FILTER */}
+
+                <div className="relative min-w-0">
+                  <CalendarDays
+                    size={17}
+                    className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
+                  />
+
+                  <input
+                    type="date"
+                    value={dateFilter}
+                    onChange={(e) => setDateFilter(e.target.value)}
+                    className="w-full min-w-0 rounded-xl border border-purple-100 bg-gray-50 py-3 pl-10 pr-3 text-sm outline-none focus:border-purple-500 focus:bg-white focus:ring-4 focus:ring-purple-100"
+                  />
+                </div>
+
+                {/* CLEAR FILTERS */}
+
+                <button
+                  type="button"
+                  onClick={clearFilters}
+                  disabled={!hasFilters}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl border border-purple-100 px-4 py-3 text-sm font-semibold text-[#5b2380] disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <RefreshCw size={16} />
+                  Clear Filters
+                </button>
+
+              </div>
             </div>
-
-            <h3 className="font-semibold text-[#321047]">
-              No stock movements found
-            </h3>
-
-            <p className="mt-1 max-w-sm text-sm text-gray-500">
-              Your stock movement records will appear here after you record
-              your first transaction.
-            </p>
           </div>
-        ) : (
-          <div className="w-full max-w-full overflow-x-auto">
-            <table className="w-full min-w-[900px] text-left text-sm">
-              <thead className="bg-[#FAF7FC] text-xs uppercase text-gray-500">
+
+          {/* DESKTOP AND TABLET TABLE */}
+
+          <div className="hidden overflow-x-auto md:block">
+
+            <table className="w-full min-w-[950px] text-left">
+
+              <thead className="bg-[#faf8fd] text-xs uppercase tracking-wider text-gray-500">
                 <tr>
-                  <th className="px-4 py-3">Date</th>
-                  <th className="px-4 py-3">Product</th>
-                  <th className="px-4 py-3">Movement</th>
-                  <th className="px-4 py-3">Quantity</th>
-                  <th className="px-4 py-3">Previous</th>
-                  <th className="px-4 py-3">New Stock</th>
-                  <th className="px-4 py-3">Reason</th>
-                  <th className="px-4 py-3">Recorded By</th>
+                  <th className="px-4 py-4 font-bold lg:px-5">Date</th>
+                  <th className="px-4 py-4 font-bold lg:px-5">Product</th>
+                  <th className="px-4 py-4 font-bold lg:px-5">Movement Type</th>
+                  <th className="px-4 py-4 font-bold lg:px-5">Quantity</th>
+                  <th className="px-4 py-4 font-bold lg:px-5">Previous Stock</th>
+                  <th className="px-4 py-4 font-bold lg:px-5">New Stock</th>
+                  <th className="px-4 py-4 font-bold lg:px-5">Reference</th>
+                  <th className="px-4 py-4 font-bold lg:px-5">Recorded By</th>
                 </tr>
               </thead>
 
               <tbody className="divide-y divide-gray-100">
-                {filteredMovements.map((movement) => (
-                  <tr key={movement.id} className="hover:bg-purple-50/40">
-                    <td className="whitespace-nowrap px-4 py-3 text-xs text-gray-500">
-                      {formatDate(movement.createdAt)}
-                    </td>
 
-                    <td className="px-4 py-3">
-                      <p className="font-semibold text-[#321047]">
-                        {movement.productName}
-                      </p>
-
-                      <p className="text-xs text-gray-500">
-                        {movement.sku || "No SKU"}
-                      </p>
-                    </td>
-
-                    <td className="px-4 py-3">
-                      <span
-                        className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ${typeStyle(movement.type)}`}
-                      >
-                        {movementIcon(movement.type)}
-                        {movement.type}
-                      </span>
-                    </td>
-
-                    <td className="px-4 py-3 font-semibold text-gray-800">
-                      {Number(movement.quantity || 0).toLocaleString("en-KE")} pcs
-                    </td>
-
-                    <td className="px-4 py-3 text-gray-600">
-                      {movement.previousQuantity}
-                    </td>
-
-                    <td className="px-4 py-3 font-semibold text-[#321047]">
-                      {movement.newQuantity}
-                    </td>
-
-                    <td className="max-w-[200px] px-4 py-3 text-gray-600">
-                      <p>{movement.reason}</p>
-                      {movement.reference && (
-                        <p className="mt-1 text-xs text-gray-400">
-                          Ref: {movement.reference}
-                        </p>
-                      )}
-                    </td>
-
-                    <td className="px-4 py-3 text-xs text-gray-500">
-                      {movement.recordedBy || "Manager"}
+                {filteredMovements.length === 0 ? (
+                  <tr>
+                    <td colSpan="8" className="px-5 py-16 text-center">
+                      <EmptyState />
                     </td>
                   </tr>
-                ))}
+                ) : (
+                  filteredMovements.map((movement) => (
+                    <MovementTableRow
+                      key={movement.id}
+                      movement={movement}
+                    />
+                  ))
+                )}
+
               </tbody>
             </table>
           </div>
-        )}
 
-        <div className="border-t border-gray-100 px-4 py-3 text-xs text-gray-500">
-          Showing {filteredMovements.length} of {movements.length} movement records
-        </div>
-      </div>
+          {/* MOBILE MOVEMENT CARDS */}
 
-      {/* Record movement modal */}
-      {showForm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/50 p-3">
-          <div className="my-auto w-full max-w-lg rounded-2xl bg-white shadow-xl">
-            <div className="flex items-center justify-between border-b border-gray-100 p-4">
-              <div>
-                <h2 className="text-lg font-bold text-[#321047]">
-                  Record Stock Movement
-                </h2>
+          <div className="space-y-3 p-3 md:hidden">
 
-                <p className="text-xs text-gray-500">
-                  Update an existing product's stock.
-                </p>
+            {filteredMovements.length === 0 ? (
+              <div className="py-10 text-center">
+                <EmptyState />
               </div>
-
-              <button
-                onClick={closeForm}
-                disabled={saving}
-                className="rounded-lg p-2 text-gray-500 hover:bg-gray-100"
-              >
-                <X size={20} />
-              </button>
-            </div>
-
-            <form onSubmit={handleSubmit} className="space-y-4 p-4">
-              <FormField label="Select Product">
-                <select
-                  required
-                  value={form.productId}
-                  onChange={(event) =>
-                    setField("productId", event.target.value)
-                  }
-                  className="stock-input"
-                >
-                  <option value="">Choose a product</option>
-
-                  {products.map((product) => (
-                    <option key={product.id} value={product.id}>
-                      {product.name} — {product.quantity || 0} pieces
-                    </option>
-                  ))}
-                </select>
-              </FormField>
-
-              {selectedProduct && (
-                <div className="rounded-lg bg-purple-50 p-3 text-sm">
-                  <p className="font-semibold text-[#321047]">
-                    {selectedProduct.name}
-                  </p>
-
-                  <p className="mt-1 text-gray-600">
-                    Current stock:{" "}
-                    <strong>
-                      {Number(selectedProduct.quantity || 0)} pieces
-                    </strong>
-                  </p>
-
-                  {selectedProduct.sku && (
-                    <p className="text-xs text-gray-500">
-                      SKU: {selectedProduct.sku}
-                    </p>
-                  )}
-                </div>
-              )}
-
-              <FormField label="Movement Type">
-                <select
-                  required
-                  value={form.type}
-                  onChange={(event) => setField("type", event.target.value)}
-                  className="stock-input"
-                >
-                  {movementTypes.map((type) => (
-                    <option key={type} value={type}>
-                      {type}
-                    </option>
-                  ))}
-                </select>
-              </FormField>
-
-              <FormField
-                label={
-                  form.type === "Adjustment"
-                    ? "Actual Physical Stock Count (pieces)"
-                    : "Number of Pieces"
-                }
-              >
-                <input
-                  required
-                  type="number"
-                  min="1"
-                  step="1"
-                  value={form.quantity}
-                  onChange={(event) =>
-                    setField("quantity", event.target.value)
-                  }
-                  placeholder={
-                    form.type === "Adjustment"
-                      ? "Enter the actual stock count"
-                      : "Enter number of pieces"
-                  }
-                  className="stock-input"
+            ) : (
+              filteredMovements.map((movement) => (
+                <MovementMobileCard
+                  key={movement.id}
+                  movement={movement}
                 />
-              </FormField>
+              ))
+            )}
 
-              {selectedProduct && form.quantity && (
-                <div className="rounded-lg border border-purple-100 p-3 text-sm">
-                  <p className="mb-1 text-gray-500">Stock preview</p>
-
-                  <div className="flex justify-between">
-                    <span>Current stock</span>
-                    <strong>{Number(selectedProduct.quantity || 0)}</strong>
-                  </div>
-
-                  <div className="flex justify-between">
-                    <span>
-                      {form.type === "Stock In"
-                        ? "Stock received"
-                        : form.type === "Adjustment"
-                        ? "Physical count"
-                        : "Stock removed"}
-                    </span>
-                    <strong>{Number(form.quantity || 0)}</strong>
-                  </div>
-
-                  <div className="mt-2 flex justify-between border-t pt-2 text-[#7135A0]">
-                    <span className="font-semibold">New stock</span>
-                    <strong>
-                      {form.type === "Stock In"
-                        ? Number(selectedProduct.quantity || 0) +
-                          Number(form.quantity || 0)
-                        : form.type === "Adjustment"
-                        ? Number(form.quantity || 0)
-                        : Number(selectedProduct.quantity || 0) -
-                          Number(form.quantity || 0)}
-                    </strong>
-                  </div>
-                </div>
-              )}
-
-              <FormField label="Reason / Description">
-                <textarea
-                  required
-                  rows="3"
-                  value={form.reason}
-                  onChange={(event) => setField("reason", event.target.value)}
-                  placeholder={
-                    form.type === "Stock In"
-                      ? "e.g. New supplier delivery"
-                      : form.type === "Sale"
-                      ? "e.g. Customer purchase"
-                      : form.type === "Stock Out"
-                      ? "e.g. Damaged or expired products"
-                      : "e.g. Physical stock count correction"
-                  }
-                  className="stock-input resize-none"
-                />
-              </FormField>
-
-              <FormField label="Reference Number (Optional)">
-                <input
-                  type="text"
-                  value={form.reference}
-                  onChange={(event) =>
-                    setField("reference", event.target.value)
-                  }
-                  placeholder="e.g. Receipt or invoice number"
-                  className="stock-input"
-                />
-              </FormField>
-
-              <div className="flex flex-col-reverse gap-2 border-t border-gray-100 pt-4 sm:flex-row sm:justify-end">
-                <button
-                  type="button"
-                  onClick={closeForm}
-                  disabled={saving}
-                  className="rounded-lg border border-gray-200 px-4 py-2.5 text-sm font-semibold text-gray-600 hover:bg-gray-50"
-                >
-                  Cancel
-                </button>
-
-                <button
-                  type="submit"
-                  disabled={saving || products.length === 0}
-                  className="flex items-center justify-center gap-2 rounded-lg bg-[#7135A0] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#321047] disabled:opacity-60"
-                >
-                  {saving ? (
-                    <>
-                      <Loader2 size={17} className="animate-spin" />
-                      Saving...
-                    </>
-                  ) : (
-                    <>
-                      <CheckCircle size={17} />
-                      Save Movement
-                    </>
-                  )}
-                </button>
-              </div>
-            </form>
           </div>
+
+          {/* FOOTER */}
+
+          <div className="flex flex-col gap-2 border-t border-gray-100 bg-gray-50 px-4 py-4 text-xs text-gray-500 sm:flex-row sm:items-center sm:justify-between sm:px-5 sm:text-sm">
+
+            <p>
+              Showing{" "}
+              <span className="font-bold text-gray-800">
+                {filteredMovements.length}
+              </span>{" "}
+              of{" "}
+              <span className="font-bold text-gray-800">
+                {movements.length}
+              </span>{" "}
+              movements
+            </p>
+
+            <p className="text-xs text-gray-400">
+              Movement history updates automatically
+            </p>
+
+          </div>
+
         </div>
-      )}
 
-      <style>{`
-        .stock-input {
-          width: 100%;
-          border: 1px solid #e5e7eb;
-          border-radius: 8px;
-          padding: 10px 12px;
-          font-size: 14px;
-          outline: none;
-          background: white;
-        }
-
-        .stock-input:focus {
-          border-color: #7135A0;
-          box-shadow: 0 0 0 2px rgba(113, 53, 160, 0.08);
-        }
-      `}</style>
+      </div>
     </div>
   );
-}
+};
 
-function SummaryCard({ title, value, icon, color }) {
+// --------------------------------------------------
+// DESKTOP TABLE ROW
+// --------------------------------------------------
+
+const MovementTableRow = ({ movement }) => {
+  const category = getMovementCategory(movement);
+  const style = getMovementStyle(category);
+  const MovementIcon = style.icon;
+
+  return (
+    <tr className="bg-white">
+
+      <td className="whitespace-nowrap px-4 py-4 lg:px-5">
+        <p className="text-sm font-semibold text-gray-800">
+          {formatDate(movement.createdAt)}
+        </p>
+
+        <p className="mt-1 text-xs text-gray-400">
+          {formatTime(movement.createdAt)}
+        </p>
+      </td>
+
+      <td className="px-4 py-4 lg:px-5">
+        <div className="flex items-center gap-3">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-purple-50 text-purple-700">
+            <Package size={18} />
+          </div>
+
+          <div className="min-w-0">
+            <p className="break-words font-bold text-gray-900">
+              {movement.productName || "Unknown Product"}
+            </p>
+
+            <p className="mt-1 text-xs text-gray-500">
+              {movement.companyName || "—"}
+            </p>
+
+            {(movement.packSize || movement.variant) && (
+              <p className="mt-1 text-xs text-gray-400">
+                {movement.packSize
+                  ? `${movement.packSize}${movement.packUnit || ""} each`
+                  : ""}
+                {movement.packSize && movement.variant ? " • " : ""}
+                {movement.variant || ""}
+              </p>
+            )}
+          </div>
+        </div>
+      </td>
+
+      <td className="px-4 py-4 lg:px-5">
+        <span
+          className={`inline-flex items-center gap-2 whitespace-nowrap rounded-full px-3 py-2 text-xs font-bold ${style.color}`}
+        >
+          <MovementIcon size={15} />
+          {category}
+        </span>
+
+        {movement.reason && (
+          <p className="mt-2 max-w-[190px] text-xs text-gray-400">
+            {movement.reason}
+          </p>
+        )}
+      </td>
+
+      <td className="whitespace-nowrap px-4 py-4 lg:px-5">
+        <span
+          className={`text-base font-extrabold ${
+            style.direction === "IN"
+              ? "text-emerald-700"
+              : style.direction === "OUT"
+              ? "text-red-700"
+              : "text-gray-800"
+          }`}
+        >
+          {style.direction === "IN"
+            ? "+"
+            : style.direction === "OUT"
+            ? "-"
+            : ""}
+          {Number(movement.quantity || 0)}
+        </span>
+      </td>
+
+      <td className="px-4 py-4 text-sm font-semibold text-gray-600 lg:px-5">
+        {movement.previousQuantity ?? "—"}
+      </td>
+
+      <td className="px-4 py-4 lg:px-5">
+        <span className="text-sm font-extrabold text-gray-900">
+          {movement.newQuantity ?? "—"}
+        </span>
+      </td>
+
+      <td className="px-4 py-4 lg:px-5">
+        <span className="break-words text-xs font-semibold text-gray-600">
+          {movement.reference || "—"}
+        </span>
+      </td>
+
+      <td className="px-4 py-4 lg:px-5">
+        <p className="max-w-[160px] break-words text-sm font-medium text-gray-700">
+          {movement.recordedBy || "—"}
+        </p>
+      </td>
+
+    </tr>
+  );
+};
+
+// --------------------------------------------------
+// MOBILE MOVEMENT CARD
+// --------------------------------------------------
+
+const MovementMobileCard = ({ movement }) => {
+  const category = getMovementCategory(movement);
+  const style = getMovementStyle(category);
+  const MovementIcon = style.icon;
+
+  return (
+    <div className="w-full min-w-0 rounded-xl border border-gray-100 bg-white p-3 sm:p-4">
+
+      {/* PRODUCT AND MOVEMENT */}
+
+      <div className="flex min-w-0 items-start justify-between gap-3">
+
+        <div className="flex min-w-0 items-start gap-3">
+
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-purple-50 text-purple-700">
+            <Package size={20} />
+          </div>
+
+          <div className="min-w-0">
+            <p className="break-words text-sm font-bold text-gray-900">
+              {movement.productName || "Unknown Product"}
+            </p>
+
+            <p className="mt-1 break-words text-xs text-gray-500">
+              {movement.companyName || "—"}
+            </p>
+
+            {(movement.packSize || movement.variant) && (
+              <p className="mt-1 break-words text-xs text-gray-400">
+                {movement.packSize
+                  ? `${movement.packSize}${movement.packUnit || ""} each`
+                  : ""}
+                {movement.packSize && movement.variant ? " • " : ""}
+                {movement.variant || ""}
+              </p>
+            )}
+          </div>
+
+        </div>
+
+        <span
+          className={`shrink-0 whitespace-nowrap rounded-full px-2 py-1.5 text-[10px] font-bold ${style.color}`}
+        >
+          {category}
+        </span>
+
+      </div>
+
+      {/* QUANTITY */}
+
+      <div className="mt-4 flex items-center justify-between rounded-xl bg-gray-50 px-3 py-3">
+
+        <div>
+          <p className="text-[11px] font-medium text-gray-500">
+            Quantity
+          </p>
+
+          <p
+            className={`mt-1 text-xl font-extrabold ${
+              style.direction === "IN"
+                ? "text-emerald-700"
+                : style.direction === "OUT"
+                ? "text-red-700"
+                : "text-gray-800"
+            }`}
+          >
+            {style.direction === "IN"
+              ? "+"
+              : style.direction === "OUT"
+              ? "-"
+              : ""}
+            {Number(movement.quantity || 0)}
+          </p>
+        </div>
+
+        <MovementIcon
+          size={24}
+          className={
+            style.direction === "IN"
+              ? "text-emerald-600"
+              : style.direction === "OUT"
+              ? "text-red-600"
+              : "text-gray-500"
+          }
+        />
+
+      </div>
+
+      {/* STOCK LEVELS */}
+
+      <div className="mt-3 grid grid-cols-2 gap-3">
+
+        <div className="min-w-0">
+          <p className="text-[11px] text-gray-400">
+            Previous Stock
+          </p>
+
+          <p className="mt-1 break-words text-sm font-bold text-gray-700">
+            {movement.previousQuantity ?? "—"}
+          </p>
+        </div>
+
+        <div className="min-w-0">
+          <p className="text-[11px] text-gray-400">
+            New Stock
+          </p>
+
+          <p className="mt-1 break-words text-sm font-bold text-gray-900">
+            {movement.newQuantity ?? "—"}
+          </p>
+        </div>
+
+      </div>
+
+      {/* DETAILS */}
+
+      <div className="mt-3 space-y-2 border-t border-gray-100 pt-3">
+
+        <div className="flex min-w-0 justify-between gap-3 text-xs">
+          <span className="shrink-0 text-gray-400">Date</span>
+
+          <span className="text-right font-medium text-gray-700">
+            {formatDate(movement.createdAt)}{" "}
+            {formatTime(movement.createdAt)}
+          </span>
+        </div>
+
+        <div className="flex min-w-0 justify-between gap-3 text-xs">
+          <span className="shrink-0 text-gray-400">Reference</span>
+
+          <span className="break-all text-right font-medium text-gray-700">
+            {movement.reference || "—"}
+          </span>
+        </div>
+
+        <div className="flex min-w-0 justify-between gap-3 text-xs">
+          <span className="shrink-0 text-gray-400">Recorded By</span>
+
+          <span className="break-all text-right font-medium text-gray-700">
+            {movement.recordedBy || "—"}
+          </span>
+        </div>
+
+        {movement.reason && (
+          <div className="pt-1">
+            <p className="text-[11px] text-gray-400">Reason</p>
+            <p className="mt-1 break-words text-xs text-gray-600">
+              {movement.reason}
+            </p>
+          </div>
+        )}
+
+      </div>
+
+    </div>
+  );
+};
+
+// --------------------------------------------------
+// EMPTY STATE
+// --------------------------------------------------
+
+const EmptyState = () => (
+  <>
+    <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-purple-50 text-purple-300 sm:h-16 sm:w-16">
+      <Package size={32} />
+    </div>
+
+    <p className="mt-4 font-bold text-gray-700">
+      No stock movements found
+    </p>
+  </>
+);
+
+// --------------------------------------------------
+// SUMMARY CARD
+// --------------------------------------------------
+
+const SummaryCard = ({
+  title,
+  value,
+  description,
+  icon,
+  color,
+}) => {
   const colors = {
     purple: "bg-purple-100 text-purple-700",
-    green: "bg-green-100 text-green-700",
+    green: "bg-emerald-100 text-emerald-700",
     blue: "bg-blue-100 text-blue-700",
-    red: "bg-red-100 text-red-700",
+    orange: "bg-orange-100 text-orange-700",
   };
 
   return (
-    <div className="min-w-0 rounded-xl border border-purple-100 bg-white p-3 shadow-sm">
-      <div className="flex items-center justify-between gap-2">
-        <p className="truncate text-xs font-medium text-gray-500">
-          {title}
-        </p>
+    <div className="min-w-0 rounded-2xl border border-purple-100 bg-white p-4 shadow-sm sm:p-5 lg:p-6">
 
-        <div className={`rounded-lg p-2 ${colors[color]}`}>
+      <div className="flex min-w-0 items-center justify-between gap-2 sm:gap-3">
+
+        <div className="min-w-0">
+          <p className="text-xs font-semibold text-gray-500 sm:text-sm">
+            {title}
+          </p>
+
+          <h2 className="mt-2 break-words text-2xl font-extrabold tracking-tight text-gray-900 sm:text-3xl">
+            {value}
+          </h2>
+
+          <p className="mt-2 text-[10px] leading-4 text-gray-400 sm:text-xs">
+            {description}
+          </p>
+        </div>
+
+        <div
+          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl sm:h-12 sm:w-12 lg:h-14 lg:w-14 lg:rounded-2xl ${colors[color]}`}
+        >
           {icon}
         </div>
+
       </div>
-
-      <p className="mt-2 break-words text-lg font-bold text-[#321047] sm:text-xl">
-        {value}
-      </p>
     </div>
   );
-}
-
-function FormField({ label, children }) {
-  return (
-    <div>
-      <label className="mb-1.5 block text-sm font-semibold text-gray-700">
-        {label}
-      </label>
-      {children}
-    </div>
-  );
-}
+};
 
 export default StockMovements;
