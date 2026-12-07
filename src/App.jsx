@@ -28,6 +28,7 @@ import Sales from "./pages/Sales";
 import DailySales from "./pages/DailySales";
 import ProfitAnalysis from "./pages/ProfitAnalysis";
 import Settings from "./pages/Settings";
+import Purchases from "./pages/Purchases";
 
 // ==========================================
 // STAFF DASHBOARD
@@ -337,6 +338,7 @@ function App() {
 
 <Route path="daily-sales" element={<DailySales />} />
 <Route path="profit-analysis" element={<ProfitAnalysis />} />
+<Route path="purchases" element={<Purchases />} />
 <Route path="settings" element={<Settings />} />
 
           </Route>
