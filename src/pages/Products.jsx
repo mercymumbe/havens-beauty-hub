@@ -1,13 +1,14 @@
 
 import { useEffect, useMemo, useState } from "react";
+
 import {
-  addDoc,
   collection,
-  deleteDoc,
   doc,
+  getDoc,
   onSnapshot,
   query,
-  updateDoc,
+  runTransaction,
+  serverTimestamp,
   where,
 } from "firebase/firestore";
 
@@ -15,1308 +16,1400 @@ import { auth, db } from "../firebase";
 
 import {
   Package,
-  Plus,
   Search,
-  Pencil,
-  Trash2,
   AlertTriangle,
-  CheckCircle,
   XCircle,
+  CheckCircle,
+  Pencil,
+  Eye,
   X,
-  Image as ImageIcon,
-  Download,
-  Boxes,
-  DollarSign,
+  Loader2,
   RefreshCw,
-  Save,
-  Building2,
-  Truck,
+  ArrowDownCircle,
+  ArrowUpCircle,
 } from "lucide-react";
 
-const initialForm = {
+// --------------------------------------------------
+// HELPERS
+// --------------------------------------------------
+
+const money = (amount) =>
+  new Intl.NumberFormat("en-KE", {
+    style: "currency",
+    currency: "KES",
+    maximumFractionDigits: 2,
+  }).format(Number(amount || 0));
+
+const getStockStatus = (product) => {
+  const quantity = Number(product.quantity || 0);
+  const reorderLevel = Number(product.reorderLevel || 0);
+
+  if (quantity <= 0) {
+    return {
+      label: "Out of Stock",
+      color: "bg-red-50 text-red-700 ring-1 ring-red-200",
+    };
+  }
+
+  if (quantity <= reorderLevel) {
+    return {
+      label: "Low Stock",
+      color: "bg-amber-50 text-amber-700 ring-1 ring-amber-200",
+    };
+  }
+
+  return {
+    label: "In Stock",
+    color: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200",
+  };
+};
+
+const emptyEditForm = {
   companyName: "",
   name: "",
-  sku: "",
-  category: "",
-  quantity: "",
-  productSize: "",
-  productSizeUnit: "ml",
-  supplier: "",
-  buyingPrice: "",
   sellingPrice: "",
+  unit: "pieces",
+  packSize: "",
+  packUnit: "g",
+  variant: "",
   reorderLevel: "5",
   imageUrl: "",
 };
 
-const sizeUnits = ["ml", "litres", "grams", "kg"];
+// --------------------------------------------------
+// PRODUCTS COMPONENT
+// --------------------------------------------------
 
-function money(value) {
-  return `KSh ${Number(value || 0).toLocaleString("en-KE", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })}`;
-}
-
-function numberFormat(value) {
-  return Number(value || 0).toLocaleString("en-KE", {
-    maximumFractionDigits: 2,
-  });
-}
-
-function getStockStatus(product) {
-  const quantity = Number(product.quantity || 0);
-  const reorderLevel = Number(product.reorderLevel || 0);
-
-  if (quantity <= 0) return "Out of Stock";
-  if (quantity <= reorderLevel) return "Low Stock";
-  return "In Stock";
-}
-
-function csvValue(value) {
-  return `"${String(value ?? "").replace(/"/g, '""')}"`;
-}
-
-function Products() {
-  const managerId = auth.currentUser?.uid;
-
+const Products = () => {
+  const [managerId, setManagerId] = useState("");
   const [products, setProducts] = useState([]);
+
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [adjusting, setAdjusting] = useState(false);
 
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
-  const [showForm, setShowForm] = useState(false);
-  const [editingProduct, setEditingProduct] = useState(null);
-  const [form, setForm] = useState(initialForm);
-
   const [search, setSearch] = useState("");
-  const [categoryFilter, setCategoryFilter] = useState("All");
   const [statusFilter, setStatusFilter] = useState("All");
 
-  // -----------------------------------------
-  // LOAD MANAGER'S PRODUCTS
-  // -----------------------------------------
+  const [showEdit, setShowEdit] = useState(false);
+  const [showDetails, setShowDetails] = useState(false);
+  const [showAdjustment, setShowAdjustment] = useState(false);
+
+  const [editingProduct, setEditingProduct] = useState(null);
+  const [selectedProduct, setSelectedProduct] = useState(null);
+
+  const [editForm, setEditForm] = useState(emptyEditForm);
+
+  const [adjustment, setAdjustment] = useState({
+    type: "Stock Out",
+    quantity: "",
+    reason: "",
+    notes: "",
+  });
+
+  // --------------------------------------------------
+  // IDENTIFY THE MANAGER ACCOUNT
+  // --------------------------------------------------
 
   useEffect(() => {
-    if (!managerId) {
-      setLoading(false);
-      setError("Please sign in again to manage your products.");
-      return;
-    }
+    const resolveManager = async () => {
+      const uid = auth.currentUser?.uid;
 
-    setLoading(true);
+      if (!uid) {
+        setError("Please sign in again to access inventory.");
+        setLoading(false);
+        return;
+      }
+
+      try {
+        const userSnapshot = await getDoc(doc(db, "users", uid));
+
+        if (userSnapshot.exists()) {
+          const userData = userSnapshot.data();
+          setManagerId(userData.managerId || uid);
+        } else {
+          setManagerId(uid);
+        }
+      } catch (err) {
+        console.error("Unable to identify manager:", err);
+        setError("Unable to identify your inventory account.");
+        setLoading(false);
+      }
+    };
+
+    resolveManager();
+  }, []);
+
+  // --------------------------------------------------
+  // PRODUCTS FIRESTORE LISTENER
+  // --------------------------------------------------
+
+  useEffect(() => {
+    if (!managerId) return;
 
     const productsQuery = query(
       collection(db, "products"),
       where("managerId", "==", managerId)
     );
 
-    const unsubscribe = onSnapshot(
+    const unsubscribeProducts = onSnapshot(
       productsQuery,
       (snapshot) => {
-        const list = snapshot.docs.map((item) => ({
-          id: item.id,
-          ...item.data(),
-        }));
+        const productList = snapshot.docs
+          .map((item) => ({
+            id: item.id,
+            ...item.data(),
+          }))
+          .filter((item) => item.archived !== true)
+          .sort((a, b) =>
+            (a.name || "").localeCompare(b.name || "")
+          );
 
-        setProducts(list);
+        setProducts(productList);
         setLoading(false);
-        setError("");
       },
       (err) => {
         console.error("Products loading error:", err);
-        setError(
-          "Unable to load products. Check your internet connection and Firestore rules."
-        );
+        setError("Unable to load products.");
         setLoading(false);
       }
     );
 
-    return () => unsubscribe();
+    return () => unsubscribeProducts();
   }, [managerId]);
 
-  // -----------------------------------------
-  // FORM HANDLING
-  // -----------------------------------------
+  // --------------------------------------------------
+  // SUMMARY STATISTICS
+  // --------------------------------------------------
 
-  function handleChange(event) {
-    const { name, value } = event.target;
+  const stats = useMemo(() => {
+    const totalProducts = products.length;
 
-    setForm((previous) => ({
-      ...previous,
-      [name]: value,
-    }));
-  }
+    const lowStock = products.filter(
+      (product) =>
+        getStockStatus(product).label === "Low Stock"
+    ).length;
 
-  function openAddForm() {
-    setEditingProduct(null);
-    setForm(initialForm);
-    setError("");
-    setShowForm(true);
-  }
+    const outOfStock = products.filter(
+      (product) =>
+        getStockStatus(product).label === "Out of Stock"
+    ).length;
 
-  function openEditForm(product) {
+    return {
+      totalProducts,
+      lowStock,
+      outOfStock,
+    };
+  }, [products]);
+
+  // --------------------------------------------------
+  // FILTER PRODUCTS
+  // --------------------------------------------------
+
+  const filteredProducts = useMemo(() => {
+    return products.filter((product) => {
+      const searchText = search.toLowerCase().trim();
+
+      const matchesSearch =
+        !searchText ||
+        (product.name || "").toLowerCase().includes(searchText) ||
+        (product.companyName || "").toLowerCase().includes(searchText) ||
+        (product.variant || "").toLowerCase().includes(searchText);
+
+      const status = getStockStatus(product);
+
+      const matchesStatus =
+        statusFilter === "All" ||
+        status.label === statusFilter;
+
+      return matchesSearch && matchesStatus;
+    });
+  }, [products, search, statusFilter]);
+
+  // --------------------------------------------------
+  // PRODUCT DESCRIPTION
+  // --------------------------------------------------
+
+  const productDescription = (product) => {
+    const details = [];
+
+    if (product.packSize && product.packUnit) {
+      details.push(`${product.packSize}${product.packUnit} each`);
+    }
+
+    if (product.variant) {
+      details.push(`Variant: ${product.variant}`);
+    }
+
+    return details.join(" • ");
+  };
+
+  // --------------------------------------------------
+  // PRODUCT DETAILS
+  // --------------------------------------------------
+
+  const openDetails = (product) => {
+    setSelectedProduct(product);
+    setShowDetails(true);
+  };
+
+  // --------------------------------------------------
+  // EDIT PRODUCT DETAILS
+  // --------------------------------------------------
+
+  const openEdit = (product) => {
     setEditingProduct(product);
 
-    setForm({
+    setEditForm({
       companyName: product.companyName || "",
       name: product.name || "",
-      sku: product.sku || "",
-      category: product.category || "",
-      quantity: String(product.quantity ?? ""),
-      productSize: String(product.productSize ?? ""),
-      productSizeUnit: product.productSizeUnit || "ml",
-      supplier: product.supplier || "",
-      buyingPrice: String(product.buyingPrice ?? ""),
-      sellingPrice: String(product.sellingPrice ?? ""),
-      reorderLevel: String(product.reorderLevel ?? "5"),
+      sellingPrice: product.sellingPrice ?? "",
+      unit: product.unit || "pieces",
+      packSize: product.packSize ?? "",
+      packUnit: product.packUnit || "g",
+      variant: product.variant || "",
+      reorderLevel: product.reorderLevel ?? "5",
       imageUrl: product.imageUrl || "",
     });
 
+    setShowEdit(true);
+    setShowDetails(false);
     setError("");
-    setShowForm(true);
-  }
+  };
 
-  function closeForm() {
-    setShowForm(false);
+  const handleEditChange = (e) => {
+    const { name, value } = e.target;
+
+    setEditForm((prev) => ({
+      ...prev,
+      [name]: value,
+    }));
+  };
+
+  const closeEdit = () => {
+    setShowEdit(false);
     setEditingProduct(null);
-    setForm(initialForm);
-  }
+    setEditForm(emptyEditForm);
+  };
 
-  // -----------------------------------------
-  // ADD AND EDIT PRODUCTS
-  // -----------------------------------------
-
-  async function handleSubmit(event) {
-    event.preventDefault();
+  const saveProductDetails = async (e) => {
+    e.preventDefault();
 
     setError("");
     setSuccess("");
 
-    if (!managerId) {
-      setError("Please sign in again.");
-      return;
-    }
+    if (!editingProduct || !managerId) return;
 
-    const quantity = Number(form.quantity);
-    const buyingPrice = Number(form.buyingPrice);
-    const sellingPrice = Number(form.sellingPrice);
-    const reorderLevel = Number(form.reorderLevel);
-    const productSize = form.productSize.trim() === ""
-      ? null
-      : Number(form.productSize);
+    const name = editForm.name.trim();
+    const sellingPrice = Number(editForm.sellingPrice);
+    const reorderLevel = Number(editForm.reorderLevel);
 
-    if (
-      !form.companyName.trim() ||
-      !form.name.trim() ||
-      !form.category.trim() ||
-      !form.supplier.trim()
-    ) {
-      setError(
-        "Company name, product name, category and supplier are required."
-      );
+    const packSize =
+      editForm.packSize === ""
+        ? null
+        : Number(editForm.packSize);
+
+    if (!name) {
+      setError("Product name is required.");
       return;
     }
 
     if (
-      !Number.isFinite(quantity) ||
-      !Number.isFinite(buyingPrice) ||
+      editForm.sellingPrice === "" ||
       !Number.isFinite(sellingPrice) ||
-      !Number.isFinite(reorderLevel) ||
-      (productSize !== null && !Number.isFinite(productSize))
+      sellingPrice < 0
     ) {
-      setError("Please enter valid numbers in the quantity and price fields.");
+      setError("Enter a valid selling price.");
       return;
     }
 
     if (
-      quantity < 0 ||
-      buyingPrice < 0 ||
-      sellingPrice < 0 ||
-      reorderLevel < 0 ||
-      (productSize !== null && productSize <= 0)
+      editForm.reorderLevel === "" ||
+      !Number.isInteger(reorderLevel) ||
+      reorderLevel < 0
     ) {
-      setError("Quantities and prices cannot be negative. Product size must be positive.");
+      setError("Enter a valid whole-number reorder level.");
       return;
     }
 
-    if (form.sku.trim()) {
-      const duplicate = products.find(
-        (product) =>
-          product.sku?.trim().toLowerCase() ===
-            form.sku.trim().toLowerCase() &&
-          product.id !== editingProduct?.id
-      );
-
-      if (duplicate) {
-        setError("This product code is already registered.");
-        return;
-      }
+    if (
+      packSize !== null &&
+      (!Number.isFinite(packSize) || packSize <= 0)
+    ) {
+      setError("Pack size must be greater than zero.");
+      return;
     }
-
-    const productData = {
-      companyName: form.companyName.trim(),
-      name: form.name.trim(),
-      sku: form.sku.trim(),
-      category: form.category.trim(),
-
-      // Stock is always tracked as individual pieces.
-      quantity,
-      stockUnit: "pieces",
-
-      // Size of one individual product/container.
-      productSize,
-      productSizeUnit: form.productSizeUnit,
-
-      supplier: form.supplier.trim(),
-      buyingPrice,
-      sellingPrice,
-      reorderLevel,
-
-      imageUrl: form.imageUrl.trim(),
-      managerId,
-      updatedAt: new Date(),
-    };
 
     setSaving(true);
 
     try {
-      if (editingProduct) {
-        await updateDoc(
-          doc(db, "products", editingProduct.id),
-          productData
-        );
+      const productRef = doc(
+        db,
+        "products",
+        editingProduct.id
+      );
 
-        setSuccess("Product updated successfully.");
-      } else {
-        await addDoc(collection(db, "products"), {
-          ...productData,
-          createdAt: new Date(),
+      await runTransaction(db, async (transaction) => {
+        const snapshot = await transaction.get(productRef);
+
+        if (!snapshot.exists()) {
+          throw new Error("Product no longer exists.");
+        }
+
+        if (snapshot.data().managerId !== managerId) {
+          throw new Error("You cannot edit this product.");
+        }
+
+        transaction.update(productRef, {
+          companyName: editForm.companyName.trim(),
+          name,
+          sellingPrice,
+          unit: editForm.unit,
+          packSize,
+          packUnit: packSize ? editForm.packUnit : "",
+          variant: editForm.variant.trim(),
+          reorderLevel,
+          imageUrl: editForm.imageUrl.trim(),
+          updatedAt: serverTimestamp(),
         });
+      });
 
-        setSuccess("Product registered successfully.");
-      }
-
-      closeForm();
+      setSuccess("Product details updated successfully.");
+      closeEdit();
     } catch (err) {
-      console.error("Product saving error:", err);
-      setError("Unable to save product. Please try again.");
+      console.error(err);
+      setError(err.message || "Unable to update product.");
     } finally {
       setSaving(false);
     }
-  }
+  };
 
-  // -----------------------------------------
-  // DELETE PRODUCT
-  // -----------------------------------------
+  // --------------------------------------------------
+  // STOCK ADJUSTMENTS
+  // --------------------------------------------------
 
-  async function handleDelete(product) {
-    const confirmed = window.confirm(
-      `Are you sure you want to permanently delete ${product.name}?\n\nOnly delete products entered by mistake or products that have no related sales or stock movement records.`
-    );
+  const openAdjustment = (product, type = "Stock Out") => {
+    setSelectedProduct(product);
 
-    if (!confirmed) return;
+    setAdjustment({
+      type,
+      quantity: "",
+      reason: "",
+      notes: "",
+    });
+
+    setShowAdjustment(true);
+    setShowDetails(false);
+    setError("");
+  };
+
+  const handleAdjustment = async (e) => {
+    e.preventDefault();
 
     setError("");
     setSuccess("");
 
-    try {
-      await deleteDoc(doc(db, "products", product.id));
-      setSuccess(`${product.name} deleted successfully.`);
-    } catch (err) {
-      console.error("Product deletion error:", err);
-      setError("Unable to delete product. Please try again.");
-    }
-  }
+    if (!selectedProduct || !managerId) return;
 
-  // -----------------------------------------
-  // CATEGORIES
-  // -----------------------------------------
+    const quantity = Number(adjustment.quantity);
 
-  const categories = useMemo(() => {
-    return [
-      ...new Set(
-        products
-          .map((product) => product.category)
-          .filter(Boolean)
-      ),
-    ].sort();
-  }, [products]);
-
-  // -----------------------------------------
-  // SEARCH AND FILTERS
-  // -----------------------------------------
-
-  const filteredProducts = useMemo(() => {
-    return products.filter((product) => {
-      const searchText = [
-        product.companyName,
-        product.name,
-        product.sku,
-        product.category,
-        product.supplier,
-      ]
-        .join(" ")
-        .toLowerCase();
-
-      const matchesSearch = searchText.includes(
-        search.toLowerCase()
-      );
-
-      const matchesCategory =
-        categoryFilter === "All" ||
-        product.category === categoryFilter;
-
-      const matchesStatus =
-        statusFilter === "All" ||
-        getStockStatus(product) === statusFilter;
-
-      return (
-        matchesSearch &&
-        matchesCategory &&
-        matchesStatus
-      );
-    });
-  }, [products, search, categoryFilter, statusFilter]);
-
-  // -----------------------------------------
-  // SUMMARY FIGURES
-  // -----------------------------------------
-
-  const totalProducts = products.length;
-
-  const inStock = products.filter(
-    (product) => getStockStatus(product) === "In Stock"
-  ).length;
-
-  const lowStock = products.filter(
-    (product) => getStockStatus(product) === "Low Stock"
-  ).length;
-
-  const outOfStock = products.filter(
-    (product) => getStockStatus(product) === "Out of Stock"
-  ).length;
-
-  const totalPieces = products.reduce(
-    (total, product) =>
-      total + Number(product.quantity || 0),
-    0
-  );
-
-  const inventoryValue = products.reduce(
-    (total, product) =>
-      total +
-      Number(product.buyingPrice || 0) *
-        Number(product.quantity || 0),
-    0
-  );
-
-  // -----------------------------------------
-  // EXPORT CSV
-  // -----------------------------------------
-
-  function exportCSV() {
-    if (!filteredProducts.length) {
-      setError("There are no products to export.");
+    if (!Number.isInteger(quantity) || quantity <= 0) {
+      setError("Enter a valid whole-number quantity.");
       return;
     }
 
-    const headers = [
-      "Company Name",
-      "Product Name",
-      "Product Code",
-      "Category",
-      "Quantity (Pieces)",
-      "Size Per Piece",
-      "Supplier",
-      "Buying Price Per Piece",
-      "Selling Price Per Piece",
-      "Expected Profit Per Piece",
-      "Reorder Level (Pieces)",
-      "Stock Status",
-    ];
+    if (!adjustment.reason.trim()) {
+      setError("Please select a reason.");
+      return;
+    }
 
-    const rows = filteredProducts.map((product) => [
-      product.companyName,
-      product.name,
-      product.sku,
-      product.category,
-      product.quantity,
-      product.productSize
-        ? `${product.productSize} ${product.productSizeUnit}`
-        : "",
-      product.supplier,
-      product.buyingPrice,
-      product.sellingPrice,
-      Number(product.sellingPrice || 0) -
-        Number(product.buyingPrice || 0),
-      product.reorderLevel,
-      getStockStatus(product),
-    ]);
+    setAdjusting(true);
 
-    const csv = [
-      headers.map(csvValue).join(","),
-      ...rows.map((row) => row.map(csvValue).join(",")),
-    ].join("\n");
+    try {
+      const productRef = doc(
+        db,
+        "products",
+        selectedProduct.id
+      );
 
-    const blob = new Blob(
-      ["\uFEFF" + csv],
-      { type: "text/csv;charset=utf-8;" }
-    );
+      const movementRef = doc(
+        collection(db, "stockMovements")
+      );
 
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
+      await runTransaction(db, async (transaction) => {
+        const snapshot = await transaction.get(productRef);
 
-    link.href = url;
-    link.download = "havens-beauty-hub-products.csv";
+        if (!snapshot.exists()) {
+          throw new Error("Product not found.");
+        }
 
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+        const product = snapshot.data();
 
-    URL.revokeObjectURL(url);
-  }
+        if (product.managerId !== managerId) {
+          throw new Error("You cannot adjust this product.");
+        }
 
-  // -----------------------------------------
-  // STOCK STATUS
-  // -----------------------------------------
+        const previousQuantity = Number(product.quantity || 0);
+        const isStockIn = adjustment.type === "Stock In";
 
-  function StockBadge({ product }) {
-    const status = getStockStatus(product);
+        const newQuantity = isStockIn
+          ? previousQuantity + quantity
+          : previousQuantity - quantity;
 
-    const styles = {
-      "In Stock": "bg-purple-100 text-purple-800",
-      "Low Stock": "bg-amber-100 text-amber-800",
-      "Out of Stock": "bg-red-100 text-red-700",
-    };
+        if (newQuantity < 0) {
+          throw new Error(
+            `Insufficient stock. Available: ${previousQuantity}.`
+          );
+        }
 
+        transaction.update(productRef, {
+          quantity: newQuantity,
+          updatedAt: serverTimestamp(),
+        });
+
+        transaction.set(movementRef, {
+          productId: selectedProduct.id,
+          productName: product.name || "",
+          companyName: product.companyName || "",
+          packSize: product.packSize || null,
+          packUnit: product.packUnit || "",
+          variant: product.variant || "",
+          type: adjustment.type,
+          quantity,
+          previousQuantity,
+          newQuantity,
+          reason: adjustment.reason,
+          notes: adjustment.notes.trim(),
+          reference: "MANUAL-ADJUSTMENT",
+          managerId,
+          recordedBy: auth.currentUser?.email || "",
+          createdAt: serverTimestamp(),
+        });
+      });
+
+      setSuccess("Stock adjustment recorded successfully.");
+      setShowAdjustment(false);
+      setSelectedProduct(null);
+    } catch (err) {
+      console.error("Adjustment error:", err);
+      setError(err.message || "Unable to adjust stock.");
+    } finally {
+      setAdjusting(false);
+    }
+  };
+
+  // --------------------------------------------------
+  // LOADING
+  // --------------------------------------------------
+
+  if (loading) {
     return (
-      <span
-        className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold ${styles[status]}`}
-      >
-        {status === "In Stock" && <CheckCircle size={13} />}
-        {status === "Low Stock" && <AlertTriangle size={13} />}
-        {status === "Out of Stock" && <XCircle size={13} />}
-        {status}
-      </span>
+      <div className="flex min-h-[60vh] items-center justify-center bg-[#f8f7fc]">
+        <div className="flex flex-col items-center gap-3">
+          <Loader2 className="h-10 w-10 animate-spin text-purple-700" />
+          <p className="text-sm font-medium text-gray-500">
+            Loading inventory...
+          </p>
+        </div>
+      </div>
     );
   }
 
-  // -----------------------------------------
-  // PAGE CONTENT
-  // -----------------------------------------
+  // --------------------------------------------------
+  // PAGE UI
+  // --------------------------------------------------
 
   return (
-    <div className="min-h-screen bg-[#F5F3FC] p-4 md:p-6 lg:p-8">
+    <div className="min-h-screen bg-[#f8f7fc] px-2 py-2 sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-[1600px] space-y-7">
 
-      {/* HEADER */}
+        {/* HEADER */}
 
-      <div className="mb-5 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-        
-        <div>
-  <p className="mb-1 text-sm font-medium text-[#8B65A5]">
-            Managers Workspace
-          </p>
-          <h1 className="text-2xl font-bold text-[#321047] sm:text-3xl">
-            Products
-          </h1>
-
-        </div>
-
-        <button
-          onClick={openAddForm}
-          className="flex items-center justify-center gap-2 rounded-xl bg-[#321047] px-5 py-3 font-semibold text-white transition hover:bg-[#7135A0]"
-        >
-          <Plus size={19} />
-          Add New Product
-        </button>
-      </div>
-
-      {/* NOTIFICATIONS */}
-
-      {error && (
-        <div className="mb-5 flex items-center justify-between rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-          <span>{error}</span>
-          <button onClick={() => setError("")}>
-            <X size={17} />
-          </button>
-        </div>
-      )}
-
-      {success && (
-        <div className="mb-5 flex items-center justify-between rounded-xl border border-purple-200 bg-purple-50 p-4 text-sm text-purple-800">
-          <span>{success}</span>
-          <button onClick={() => setSuccess("")}>
-            <X size={17} />
-          </button>
-        </div>
-      )}
-
-      {/* SUMMARY CARDS */}
-
-      <div className="mb-8 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-
-        <SummaryCard
-          title="Total Products"
-          value={totalProducts}
-          subtitle="Registered product types"
-          icon={<Package size={23} />}
-        />
-
-        <SummaryCard
-          title="Total Pieces"
-          value={numberFormat(totalPieces)}
-          subtitle="Individual items in stock"
-          icon={<Boxes size={23} />}
-        />
-
-        <SummaryCard
-          title="Low Stock"
-          value={lowStock}
-          subtitle="Products needing replenishment"
-          icon={<AlertTriangle size={23} />}
-        />
-
-        <SummaryCard
-          title="Out of Stock"
-          value={outOfStock}
-          subtitle="Products with zero quantity"
-          icon={<XCircle size={23} />}
-        />
-
-      </div>
-
-      {/* FINANCIAL SUMMARY */}
-
-      <div className="mb-8 grid grid-cols-1 gap-4 lg:grid-cols-2">
-
-        <div className="rounded-2xl border border-purple-100 bg-white p-3 shadow-sm">
+        <div className="flex flex-col gap-3 pb-4">
           <div className="flex items-center gap-3">
-            <div className="rounded-xl bg-purple-100 p-3 text-[#7135A0]">
-              <DollarSign size={23} />
-            </div>
-
             <div>
-              <p className="text-sm text-gray-500">
-                Inventory Cost Value
-              </p>
-              <h2 className="text-xl font-bold text-[#321047]">
-                {money(inventoryValue)}
-              </h2>
+              <h1 className="text-2xl font-extrabold tracking-tight text-[#321047] sm:text-3xl">
+                Products & Inventory
+              </h1>
             </div>
           </div>
-
-          <p className="mt-3 text-xs text-gray-400">
-            Buying price multiplied by the number of pieces currently in stock.
-          </p>
         </div>
 
-        <div className="rounded-2xl border border-purple-100 bg-white p-5 shadow-sm">
-          <div className="flex items-center gap-3">
-            <div className="rounded-xl bg-amber-100 p-3 text-amber-700">
-              <CheckCircle size={23} />
-            </div>
+        {/* ALERTS */}
 
-            <div>
-              <p className="text-sm text-gray-500">
-                Products In Stock
-              </p>
-              <h2 className="text-xl font-bold text-[#321047]">
-                {inStock}
-              </h2>
-            </div>
-          </div>
-
-          <p className="mt-3 text-xs text-gray-400">
-            Products with quantities above their reorder levels.
-          </p>
-        </div>
-
-      </div>
-
-      {/* STOCK ALERTS */}
-
-      {(lowStock > 0 || outOfStock > 0) && (
-        <div className="mb-8 rounded-2xl border border-amber-200 bg-amber-50 p-5">
-          <div className="mb-3 flex items-center gap-2 font-bold text-amber-800">
-            <AlertTriangle size={20} />
-            Stock Alerts
-          </div>
-
-          <div className="flex flex-wrap gap-3 text-sm">
-            {lowStock > 0 && (
-              <span className="rounded-lg bg-white px-3 py-2 text-amber-800">
-                {lowStock} product(s) running low
-              </span>
-            )}
-
-            {outOfStock > 0 && (
-              <span className="rounded-lg bg-white px-3 py-2 text-red-700">
-                {outOfStock} product(s) out of stock
-              </span>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* PRODUCT TABLE */}
-
-      <div className="overflow-hidden rounded-2xl border border-purple-100 bg-white shadow-sm">
-
-        <div className="border-b border-purple-100 p-5">
-
-          <div className="mb-5 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-            <div>
-              <h2 className="text-lg font-bold text-[#321047]">
-                Product Register
-              </h2>
-
-              <p className="mt-1 text-sm text-gray-500">
-                All your registered products appear here.
-              </p>
-            </div>
+        {error && (
+          <div className="flex items-start gap-3 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+            <AlertTriangle size={19} className="mt-0.5 shrink-0" />
+            <p className="flex-1">{error}</p>
 
             <button
-              onClick={exportCSV}
-              className="flex items-center justify-center gap-2 rounded-xl border border-[#7135A0] px-4 py-2.5 text-sm font-semibold text-[#7135A0] hover:bg-purple-50"
+              onClick={() => setError("")}
+              className="rounded-lg p-1"
             >
-              <Download size={17} />
-              Export CSV
+              <X size={17} />
             </button>
           </div>
+        )}
 
-          {/* SEARCH AND FILTERS */}
-
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-
-            <div className="relative">
-              <Search
-                size={18}
-                className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
-              />
-
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search product, code or supplier..."
-                className="product-input pl-10"
-              />
-            </div>
-
-            <select
-              value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
-              className="product-input"
-            >
-              <option value="All">All Categories</option>
-              {categories.map((category) => (
-                <option key={category} value={category}>
-                  {category}
-                </option>
-              ))}
-            </select>
-
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="product-input"
-            >
-              <option value="All">All Stock Status</option>
-              <option value="In Stock">In Stock</option>
-              <option value="Low Stock">Low Stock</option>
-              <option value="Out of Stock">Out of Stock</option>
-            </select>
-
-          </div>
-
-          <div className="mt-4 flex items-center justify-between text-xs text-gray-500">
-            <span>
-              Showing {filteredProducts.length} product(s)
-            </span>
+        {success && (
+          <div className="flex items-start gap-3 rounded-2xl border border-green-200 bg-green-50 p-4 text-sm text-green-700">
+            <CheckCircle size={19} className="mt-0.5 shrink-0" />
+            <p className="flex-1">{success}</p>
 
             <button
-              onClick={() => {
-                setSearch("");
-                setCategoryFilter("All");
-                setStatusFilter("All");
-              }}
-              className="flex items-center gap-1 text-[#7135A0] hover:underline"
+              onClick={() => setSuccess("")}
+              className="rounded-lg p-1"
             >
-              <RefreshCw size={13} />
-              Reset filters
+              <X size={17} />
             </button>
           </div>
+        )}
+
+        {/* SUMMARY CARDS */}
+
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
+
+          <SummaryCard
+            title="Total Products"
+            value={stats.totalProducts}
+            icon={<Package size={23} />}
+            color="purple"
+            description="Registered products"
+          />
+
+          <SummaryCard
+            title="Low Stock"
+            value={stats.lowStock}
+            icon={<AlertTriangle size={23} />}
+            color="yellow"
+            description="Products needing attention"
+          />
+
+          <SummaryCard
+            title="Out of Stock"
+            value={stats.outOfStock}
+            icon={<XCircle size={23} />}
+            color="red"
+            description="Products unavailable"
+          />
 
         </div>
 
-        {/* TABLE CONTENT */}
+        {/* STOCK ALERTS */}
 
-        {loading ? (
-          <div className="flex items-center justify-center gap-3 p-12 text-[#7135A0]">
-            <RefreshCw size={20} className="animate-spin" />
-            Loading products...
-          </div>
-        ) : filteredProducts.length === 0 ? (
-          <div className="p-12 text-center">
-            <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-purple-50 text-[#7135A0]">
-              <Package size={30} />
+        {(stats.lowStock > 0 || stats.outOfStock > 0) && (
+          <div className="overflow-hidden rounded-2xl border border-amber-200 bg-white">
+
+            <div className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
+
+              <div className="flex items-start gap-3">
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
+                  <AlertTriangle size={22} />
+                </div>
+
+                <div>
+                  <h3 className="font-bold text-gray-900">
+                    Inventory Alerts
+                  </h3>
+
+                  <p className="mt-1 text-sm text-gray-500">
+                    {stats.lowStock} product(s) have low stock and{" "}
+                    {stats.outOfStock} product(s) are out of stock.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+
+                <button
+                  onClick={() => setStatusFilter("Low Stock")}
+                  className="rounded-xl bg-amber-50 px-4 py-2.5 text-sm font-semibold text-amber-800"
+                >
+                  View low stock
+                </button>
+
+                <button
+                  onClick={() => setStatusFilter("Out of Stock")}
+                  className="rounded-xl bg-red-50 px-4 py-2.5 text-sm font-semibold text-red-700"
+                >
+                  View out of stock
+                </button>
+
+              </div>
             </div>
-
-            <h3 className="font-semibold text-[#321047]">
-              No products found
-            </h3>
-
-            <p className="mt-2 text-sm text-gray-500">
-              {products.length === 0
-                ? "Start by registering your first product."
-                : "Try changing your search or filters."}
-            </p>
-
-            {products.length === 0 && (
-              <button
-                onClick={openAddForm}
-                className="mt-5 rounded-xl bg-[#321047] px-5 py-3 text-sm font-semibold text-white hover:bg-[#7135A0]"
-              >
-                Add Your First Product
-              </button>
-            )}
           </div>
-        ) : (
+        )}
+
+        {/* INVENTORY TABLE */}
+
+        <div className="overflow-hidden rounded-2xl border border-purple-100 bg-white shadow-sm">
+
+          {/* TABLE HEADER */}
+
+          <div className="border-b border-purple-100 p-5 sm:p-6">
+
+            <div className="flex flex-col gap-5 xl:flex-row xl:items-center xl:justify-between">
+
+              <div>
+                <h2 className="text-lg font-bold text-[#321047]">
+                  Product Inventory
+                </h2>
+
+                <p className="mt-1 text-sm text-gray-500">
+                  View available products and their stock levels.
+                </p>
+              </div>
+
+              <div className="flex w-full flex-col gap-3 sm:flex-row xl:w-auto">
+
+                <div className="relative flex-1 xl:w-72">
+                  <Search
+                    size={18}
+                    className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
+                  />
+
+                  <input
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Search products..."
+                    className="w-full rounded-xl border border-purple-100 bg-gray-50 py-3 pl-10 pr-4 text-sm outline-none focus:border-purple-500 focus:bg-white focus:ring-4 focus:ring-purple-100"
+                  />
+                </div>
+
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                  className="rounded-xl border border-purple-100 bg-gray-50 px-4 py-3 text-sm outline-none focus:border-purple-500 focus:bg-white focus:ring-4 focus:ring-purple-100"
+                >
+                  <option value="All">All Stock Status</option>
+                  <option value="In Stock">In Stock</option>
+                  <option value="Low Stock">Low Stock</option>
+                  <option value="Out of Stock">Out of Stock</option>
+                </select>
+
+              </div>
+            </div>
+          </div>
+
+          {/* TABLE */}
+
           <div className="overflow-x-auto">
 
-            <table className="w-full min-w-[1250px] text-left text-sm">
+            <table className="w-full min-w-[850px] text-left">
 
-              <thead className="bg-[#F5EFF9] text-xs uppercase tracking-wide text-[#321047]">
+              <thead className="bg-[#faf8fd] text-xs uppercase tracking-wider text-gray-500">
                 <tr>
-                  <th className="px-5 py-4">Product</th>
-                  <th className="px-5 py-4">Product Code</th>
-                  <th className="px-5 py-4">Category</th>
-                  <th className="px-5 py-4">Quantity</th>
-                  <th className="px-5 py-4">Supplier</th>
-                  <th className="px-5 py-4">Buying Price</th>
-                  <th className="px-5 py-4">Selling Price</th>
-                  <th className="px-5 py-4">Profit / Piece</th>
-                  <th className="px-5 py-4">Stock Status</th>
-                  <th className="px-5 py-4">Actions</th>
+                  <th className="px-6 py-4 font-bold">Product</th>
+                  <th className="px-6 py-4 font-bold">Selling Price</th>
+                  <th className="px-6 py-4 font-bold">Available Stock</th>
+                  <th className="px-6 py-4 font-bold">Reorder Level</th>
+                  <th className="px-6 py-4 font-bold">Status</th>
+                  <th className="px-6 py-4 font-bold">Actions</th>
                 </tr>
               </thead>
 
-              <tbody className="divide-y divide-purple-50">
+              <tbody className="divide-y divide-gray-100">
 
-                {filteredProducts.map((product) => {
-                  const profit =
-                    Number(product.sellingPrice || 0) -
-                    Number(product.buyingPrice || 0);
+                {filteredProducts.length === 0 ? (
+                  <tr>
+                    <td colSpan="6" className="px-5 py-16 text-center">
 
-                  return (
-                    <tr
-                      key={product.id}
-                      className="transition hover:bg-[#FAF7FC]"
-                    >
+                      <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-purple-50 text-purple-300">
+                        <Package size={35} />
+                      </div>
 
-                      {/* PRODUCT NAME AND COMPANY */}
+                      <p className="mt-4 font-bold text-gray-700">
+                        No products found
+                      </p>
 
-                      <td className="px-5 py-4">
-                        <div className="flex items-center gap-3">
+                      <p className="mt-1 text-sm text-gray-400">
+                        Products registered through Purchases will appear here.
+                      </p>
 
-                          <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-purple-50 text-[#7135A0]">
+                    </td>
+                  </tr>
+                ) : (
+                  filteredProducts.map((product) => {
+                    const status = getStockStatus(product);
+
+                    return (
+                      <tr key={product.id} className="bg-white">
+
+                        {/* PRODUCT */}
+
+                        <td className="px-6 py-4">
+
+                          <div className="flex items-center gap-3">
+
                             {product.imageUrl ? (
                               <img
                                 src={product.imageUrl}
                                 alt={product.name}
-                                className="h-full w-full object-cover"
-                                onError={(e) => {
-                                  e.currentTarget.style.display = "none";
-                                }}
+                                className="h-12 w-12 shrink-0 rounded-xl border border-gray-100 bg-gray-50 object-cover"
                               />
                             ) : (
-                              <Package size={21} />
+                              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-purple-50 text-purple-700">
+                                <Package size={22} />
+                              </div>
                             )}
+
+                            <div className="min-w-0">
+
+                              <p className="font-bold text-gray-900">
+                                {product.name}
+                              </p>
+
+                              <p className="mt-0.5 text-xs text-gray-500">
+                                {product.companyName || "—"}
+                              </p>
+
+                              {productDescription(product) && (
+                                <p className="mt-1 text-xs text-gray-400">
+                                  {productDescription(product)}
+                                </p>
+                              )}
+
+                            </div>
                           </div>
+                        </td>
 
-                          <div>
-                            <p className="font-semibold text-[#321047]">
-                              {product.name}
-                            </p>
+                        {/* SELLING PRICE */}
 
-                            <p className="text-xs text-gray-500">
-                              {product.companyName}
-                            </p>
+                        <td className="whitespace-nowrap px-6 py-4">
+                          <span className="font-bold text-gray-800">
+                            {money(product.sellingPrice)}
+                          </span>
+                        </td>
+
+                        {/* AVAILABLE STOCK */}
+
+                        <td className="px-6 py-4">
+                          <div className="flex flex-col">
+                            <span className="text-base font-extrabold text-gray-900">
+                              {Number(product.quantity || 0)}
+                            </span>
+
+                            <span className="text-xs text-gray-400">
+                              {product.unit || "pieces"}
+                            </span>
                           </div>
+                        </td>
 
-                        </div>
-                      </td>
+                        {/* REORDER LEVEL */}
 
-                      <td className="px-5 py-4 text-gray-600">
-                        {product.sku || "-"}
-                      </td>
+                        <td className="px-6 py-4 text-sm font-medium text-gray-600">
+                          {Number(product.reorderLevel || 0)}
+                        </td>
 
-                      <td className="px-5 py-4 text-gray-600">
-                        {product.category}
-                      </td>
+                        {/* STATUS */}
 
-                      {/* QUANTITY IS COUNTED IN PIECES */}
-
-                      <td className="px-5 py-4">
-                        <p className="font-semibold text-[#321047]">
-                          {numberFormat(product.quantity)} pcs
-                        </p>
-
-                        {product.productSize && (
-                          <p className="mt-1 text-xs text-gray-500">
-                            {numberFormat(product.productSize)}{" "}
-                            {product.productSizeUnit} each
-                          </p>
-                        )}
-                      </td>
-
-                      <td className="px-5 py-4 text-gray-600">
-                        {product.supplier || "-"}
-                      </td>
-
-                      <td className="px-5 py-4 text-gray-600">
-                        {money(product.buyingPrice)}
-                      </td>
-
-                      <td className="px-5 py-4 text-gray-600">
-                        {money(product.sellingPrice)}
-                      </td>
-
-                      <td className={`px-5 py-4 font-semibold ${
-                        profit >= 0 ? "text-green-700" : "text-red-600"
-                      }`}>
-                        {money(profit)}
-                      </td>
-
-                      <td className="px-5 py-4">
-                        <StockBadge product={product} />
-                      </td>
-
-                      {/* EDIT AND DELETE */}
-
-                      <td className="px-5 py-4">
-                        <div className="flex items-center gap-2">
-
-                          <button
-                            onClick={() => openEditForm(product)}
-                            title="Edit product"
-                            className="rounded-lg bg-purple-50 p-2 text-[#7135A0] hover:bg-purple-100"
+                        <td className="px-6 py-4">
+                          <span
+                            className={`inline-flex whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-bold ${status.color}`}
                           >
-                            <Pencil size={15} /> 
-                          </button>
+                            {status.label}
+                          </span>
+                        </td>
 
-                          <button
-                            onClick={() => handleDelete(product)}
-                            title="Delete product"
-                            className="rounded-lg bg-red-50 p-2 text-red-600 hover:bg-red-100"
-                          >
-                            <Trash2 size={16} />
-                          </button>
+                        {/* ACTIONS */}
 
-                        </div>
-                      </td>
+                        <td className="px-6 py-4">
+                          <div className="flex items-center gap-2">
 
-                    </tr>
-                  );
-                })}
+                            <button
+                              onClick={() => openDetails(product)}
+                              title="View details"
+                              className="rounded-lg border border-blue-100 bg-blue-50 p-2.5 text-blue-700"
+                            >
+                              <Eye size={16} />
+                            </button>
+
+                            <button
+                              onClick={() => openEdit(product)}
+                              title="Edit product"
+                              className="rounded-lg border border-purple-100 bg-purple-50 p-2.5 text-purple-700"
+                            >
+                              <Pencil size={16} />
+                            </button>
+
+                            <button
+                              onClick={() =>
+                                openAdjustment(product, "Stock In")
+                              }
+                              title="Record stock correction in"
+                              className="rounded-lg border border-green-100 bg-green-50 p-2.5 text-green-700"
+                            >
+                              <ArrowDownCircle size={16} />
+                            </button>
+
+                            <button
+                              onClick={() =>
+                                openAdjustment(product, "Stock Out")
+                              }
+                              title="Record stock loss"
+                              className="rounded-lg border border-orange-100 bg-orange-50 p-2.5 text-orange-700"
+                            >
+                              <ArrowUpCircle size={16} />
+                            </button>
+
+                          </div>
+                        </td>
+
+                      </tr>
+                    );
+                  })
+                )}
 
               </tbody>
             </table>
           </div>
-        )}
 
-      </div>
+        </div>
 
-      {/* ADD / EDIT PRODUCT MODAL */}
+        {/* EDIT PRODUCT MODAL */}
 
-      {showForm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/50 p-4">
+        {showEdit && editingProduct && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-950/60 p-3 backdrop-blur-sm sm:p-5">
 
-          <div className="my-auto w-full max-w-3xl overflow-hidden rounded-2xl bg-white shadow-2xl">
+            <div className="max-h-[95vh] w-full max-w-3xl overflow-y-auto rounded-3xl bg-white shadow-2xl">
 
-            <div className="flex items-center justify-between bg-[#321047] px-6 py-5 text-white">
-              <div>
-                <h2 className="text-xl font-bold">
-                  {editingProduct ? "Edit Product" : "Register New Product"}
-                </h2>
+              <div className="sticky top-0 z-10 flex items-center justify-between border-b border-gray-100 bg-white px-5 py-5 sm:px-7">
 
-                <p className="mt-1 text-xs text-purple-200">
-                  Enter the details of your product.
-                </p>
+                <div>
+                  <h2 className="text-xl font-extrabold text-[#321047]">
+                    Edit Product
+                  </h2>
+
+                  <p className="mt-1 text-xs text-gray-500">
+                    Update product information and selling price.
+                  </p>
+                </div>
+
+                <button
+                  onClick={closeEdit}
+                  className="rounded-xl bg-gray-100 p-2.5 text-gray-500 hover:bg-red-50 hover:text-red-600"
+                >
+                  <X size={21} />
+                </button>
+
               </div>
 
-              <button
-                onClick={closeForm}
-                className="rounded-lg p-2 hover:bg-white/10"
+              <form
+                onSubmit={saveProductDetails}
+                noValidate
+                className="space-y-5 p-5 sm:p-7"
               >
-                <X size={21} />
-              </button>
-            </div>
 
-            <form
-              onSubmit={handleSubmit}
-              className="max-h-[75vh] space-y-6 overflow-y-auto p-6"
-            >
+                <div className="rounded-2xl border border-blue-100 bg-blue-50 p-4 text-sm text-blue-800">
+                  <p className="font-semibold">Current stock</p>
 
-              {error && (
-                <div className="rounded-lg bg-red-50 p-3 text-sm text-red-700">
-                  {error}
+                  <p className="mt-1 text-lg font-extrabold">
+                    {Number(editingProduct.quantity || 0)}{" "}
+                    {editingProduct.unit || "pieces"}
+                  </p>
+
+                  <p className="mt-1 text-xs text-blue-600">
+                    Editing product details will not change stock.
+                  </p>
                 </div>
-              )}
 
-              {/* PRODUCT DETAILS */}
-
-              <section>
-                <h3 className="mb-4 flex items-center gap-2 font-bold text-[#321047]">
-                  <Building2 size={18} />
-                  Product Details
-                </h3>
-
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
 
                   <FormField
-                    label="Company Name"
+                    label="Company / Brand"
                     name="companyName"
-                    value={form.companyName}
-                    onChange={handleChange}
-                    placeholder="e.g. Bamsi"
-                    required
+                    value={editForm.companyName}
+                    onChange={handleEditChange}
                   />
 
                   <FormField
-                    label="Product Name"
+                    label="Product Name *"
                     name="name"
-                    value={form.name}
-                    onChange={handleChange}
-                    placeholder="e.g. Shampoo"
+                    value={editForm.name}
+                    onChange={handleEditChange}
                     required
                   />
 
                   <FormField
-                    label="Product Code / SKU"
-                    name="sku"
-                    value={form.sku}
-                    onChange={handleChange}
-                    placeholder="e.g. BAM-001"
-                  />
-
-                  <FormField
-                    label="Category"
-                    name="category"
-                    value={form.category}
-                    onChange={handleChange}
-                    placeholder="e.g. Haircare"
-                    required
-                  />
-
-                  <FormField
-                    label="Supplier Name"
-                    name="supplier"
-                    value={form.supplier}
-                    onChange={handleChange}
-                    placeholder="e.g. ABC Suppliers"
-                    required
-                  />
-
-                </div>
-              </section>
-
-              <div className="border-t border-purple-100" />
-
-              {/* QUANTITY AND SIZE */}
-
-              <section>
-                <h3 className="mb-4 flex items-center gap-2 font-bold text-[#321047]">
-                  <Boxes size={18} />
-                  Stock Quantity and Product Size
-                </h3>
-
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-
-                  <FormField
-                    label="Number of Pieces"
-                    name="quantity"
+                    label="Selling Price (KES) *"
+                    name="sellingPrice"
                     type="number"
-                    min="0"
-                    step="1"
-                    value={form.quantity}
-                    onChange={handleChange}
-                    placeholder="e.g. 10"
+                    value={editForm.sellingPrice}
+                    onChange={handleEditChange}
                     required
                   />
 
                   <FormField
-                    label="Size of Each Product"
-                    name="productSize"
+                    label="Pack Size"
+                    name="packSize"
                     type="number"
-                    min="0"
-                    step="0.01"
-                    value={form.productSize}
-                    onChange={handleChange}
-                    placeholder="e.g. 250"
+                    value={editForm.packSize}
+                    onChange={handleEditChange}
                   />
 
                   <div>
-                    <label className="mb-2 block text-sm font-medium text-gray-700">
-                      Product Size Unit
+                    <label className="mb-2 block text-sm font-semibold text-gray-700">
+                      Pack Unit
                     </label>
 
                     <select
-                      name="productSizeUnit"
-                      value={form.productSizeUnit}
-                      onChange={handleChange}
-                      className="product-input"
+                      name="packUnit"
+                      value={editForm.packUnit}
+                      onChange={handleEditChange}
+                      className="w-full rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm outline-none focus:border-purple-500 focus:bg-white focus:ring-4 focus:ring-purple-100"
                     >
-                      {sizeUnits.map((unit) => (
-                        <option key={unit} value={unit}>
-                          {unit}
-                        </option>
-                      ))}
+                      <option value="g">Grams (g)</option>
+                      <option value="kg">Kilograms (kg)</option>
+                      <option value="ml">Millilitres (ml)</option>
+                      <option value="L">Litres (L)</option>
                     </select>
                   </div>
 
                   <FormField
-                    label="Minimum Stock Alert (Pieces)"
+                    label="Variant / Colour"
+                    name="variant"
+                    value={editForm.variant}
+                    onChange={handleEditChange}
+                  />
+
+                  <FormField
+                    label="Reorder Level"
                     name="reorderLevel"
                     type="number"
-                    min="0"
-                    step="1"
-                    value={form.reorderLevel}
-                    onChange={handleChange}
-                    placeholder="e.g. 5"
-                    required
-                  />
-
-                </div>
-
-                <div className="mt-3 rounded-xl bg-purple-50 p-3 text-xs text-[#7135A0]">
-                  Stock is always counted in individual pieces. For example,
-                  10 bottles of 250 ml shampoo are recorded as 10 pieces,
-                  with each piece containing 250 ml.
-                </div>
-              </section>
-
-              <div className="border-t border-purple-100" />
-
-              {/* PRICES */}
-
-              <section>
-                <h3 className="mb-4 flex items-center gap-2 font-bold text-[#321047]">
-                  <DollarSign size={18} />
-                  Product Prices
-                </h3>
-
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-
-                  <FormField
-                    label="Buying Price Per Piece (KSh)"
-                    name="buyingPrice"
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={form.buyingPrice}
-                    onChange={handleChange}
-                    placeholder="e.g. 300"
-                    required
+                    value={editForm.reorderLevel}
+                    onChange={handleEditChange}
                   />
 
                   <FormField
-                    label="Selling Price Per Piece (KSh)"
-                    name="sellingPrice"
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={form.sellingPrice}
-                    onChange={handleChange}
-                    placeholder="e.g. 450"
-                    required
+                    label="Image URL"
+                    name="imageUrl"
+                    value={editForm.imageUrl}
+                    onChange={handleEditChange}
                   />
 
-                </div>
+                  <div>
+                    <label className="mb-2 block text-sm font-semibold text-gray-700">
+                      Stock Unit
+                    </label>
 
-                <div className="mt-4 rounded-xl bg-purple-50 p-4">
-                  <p className="text-sm text-[#7135A0]">
-                    Expected Profit Per Piece
-                  </p>
-
-                  <h3 className="mt-1 text-2xl font-bold text-[#321047]">
-                    {money(
-                      Number(form.sellingPrice || 0) -
-                      Number(form.buyingPrice || 0)
-                    )}
-                  </h3>
-
-                  <p className="mt-1 text-xs text-gray-500">
-                    Selling price minus buying price.
-                  </p>
-                </div>
-              </section>
-
-              <div className="border-t border-purple-100" />
-
-              {/* IMAGE */}
-
-              <section>
-                <h3 className="mb-4 flex items-center gap-2 font-bold text-[#321047]">
-                  <ImageIcon size={18} />
-                  Product Image
-                </h3>
-
-                <FormField
-                  label="Image URL (Optional)"
-                  name="imageUrl"
-                  type="url"
-                  value={form.imageUrl}
-                  onChange={handleChange}
-                  placeholder="https://example.com/product.jpg"
-                />
-
-                <p className="mt-2 text-xs text-gray-500">
-                  Paste a publicly accessible image URL. This form does not
-                  upload files to Firebase Storage.
-                </p>
-
-                {form.imageUrl && (
-                  <div className="mt-3 h-28 w-28 overflow-hidden rounded-xl border border-purple-100 bg-purple-50">
-                    <img
-                      src={form.imageUrl}
-                      alt="Product preview"
-                      className="h-full w-full object-cover"
-                      onError={(e) => {
-                        e.currentTarget.style.display = "none";
-                      }}
-                    />
+                    <select
+                      name="unit"
+                      value={editForm.unit}
+                      onChange={handleEditChange}
+                      className="w-full rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm outline-none focus:border-purple-500 focus:bg-white focus:ring-4 focus:ring-purple-100"
+                    >
+                      <option value="pieces">Pieces</option>
+                      <option value="bottles">Bottles</option>
+                      <option value="packs">Packs</option>
+                      <option value="boxes">Boxes</option>
+                      <option value="litres">Litres</option>
+                      <option value="ml">Millilitres</option>
+                      <option value="kg">Kilograms</option>
+                      <option value="g">Grams</option>
+                    </select>
                   </div>
-                )}
-              </section>
 
-              {/* FORM ACTIONS */}
+                </div>
 
-              <div className="flex flex-col-reverse justify-end gap-3 border-t border-purple-100 pt-5 sm:flex-row">
+                <div className="flex flex-col-reverse gap-3 border-t border-gray-100 pt-5 sm:flex-row sm:justify-end">
+
+                  <button
+                    type="button"
+                    onClick={closeEdit}
+                    className="rounded-xl border border-gray-200 px-6 py-3 text-sm font-semibold text-gray-700 hover:bg-gray-50"
+                  >
+                    Cancel
+                  </button>
+
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    className="flex items-center justify-center gap-2 rounded-xl bg-[#5b2380] px-7 py-3 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {saving ? (
+                      <Loader2 size={18} className="animate-spin" />
+                    ) : (
+                      <CheckCircle size={18} />
+                    )}
+
+                    {saving ? "Saving..." : "Save Changes"}
+                  </button>
+
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* STOCK ADJUSTMENT MODAL */}
+
+        {showAdjustment && selectedProduct && (
+          <div className="fixed inset-0 z-[60] flex items-center justify-center bg-gray-950/60 p-3 backdrop-blur-sm">
+
+            <div className="max-h-[95vh] w-full max-w-lg overflow-y-auto rounded-3xl bg-white shadow-2xl">
+
+              <div className="flex items-center justify-between border-b border-gray-100 p-5 sm:p-6">
+
+                <div>
+                  <h2 className="text-xl font-extrabold text-[#321047]">
+                    Stock Correction
+                  </h2>
+
+                  <p className="mt-1 text-sm text-gray-500">
+                    {selectedProduct.name}
+                  </p>
+                </div>
 
                 <button
-                  type="button"
-                  onClick={closeForm}
-                  className="rounded-xl border border-gray-200 px-5 py-3 font-semibold text-gray-600 hover:bg-gray-50"
+                  onClick={() => setShowAdjustment(false)}
+                  className="rounded-xl bg-gray-100 p-2.5 text-gray-500 hover:bg-red-50 hover:text-red-600"
                 >
-                  Cancel
-                </button>
-
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="flex items-center justify-center gap-2 rounded-xl bg-[#321047] px-6 py-3 font-semibold text-white hover:bg-[#7135A0] disabled:opacity-60"
-                >
-                  <Save size={18} />
-
-                  {saving
-                    ? "Saving..."
-                    : editingProduct
-                    ? "Save Changes"
-                    : "Register Product"}
+                  <X size={20} />
                 </button>
 
               </div>
 
-            </form>
+              <form
+                onSubmit={handleAdjustment}
+                className="space-y-5 p-5 sm:p-6"
+              >
+
+                <div className="rounded-2xl bg-purple-50 p-4">
+                  <p className="text-sm font-medium text-purple-600">
+                    Current available stock
+                  </p>
+
+                  <p className="mt-1 text-3xl font-extrabold text-[#321047]">
+                    {Number(selectedProduct.quantity || 0)}{" "}
+                    <span className="text-base font-medium text-gray-500">
+                      {selectedProduct.unit || "pieces"}
+                    </span>
+                  </p>
+                </div>
+
+                <div>
+                  <label className="mb-2 block text-sm font-semibold text-gray-700">
+                    Adjustment Type
+                  </label>
+
+                  <select
+                    value={adjustment.type}
+                    onChange={(e) =>
+                      setAdjustment((prev) => ({
+                        ...prev,
+                        type: e.target.value,
+                        reason: "",
+                      }))
+                    }
+                    className="w-full rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm outline-none focus:border-purple-500 focus:bg-white focus:ring-4 focus:ring-purple-100"
+                  >
+                    <option value="Stock Out">Stock Out</option>
+                    <option value="Stock In">Stock In</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-2 block text-sm font-semibold text-gray-700">
+                    Quantity *
+                  </label>
+
+                  <input
+                    type="number"
+                    min="1"
+                    step="1"
+                    value={adjustment.quantity}
+                    onChange={(e) =>
+                      setAdjustment((prev) => ({
+                        ...prev,
+                        quantity: e.target.value,
+                      }))
+                    }
+                    required
+                    placeholder="Enter quantity"
+                    className="w-full rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm outline-none focus:border-purple-500 focus:bg-white focus:ring-4 focus:ring-purple-100"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-2 block text-sm font-semibold text-gray-700">
+                    Reason *
+                  </label>
+
+                  <select
+                    value={adjustment.reason}
+                    onChange={(e) =>
+                      setAdjustment((prev) => ({
+                        ...prev,
+                        reason: e.target.value,
+                      }))
+                    }
+                    required
+                    className="w-full rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm outline-none focus:border-purple-500 focus:bg-white focus:ring-4 focus:ring-purple-100"
+                  >
+                    <option value="">Select reason</option>
+
+                    {adjustment.type === "Stock In" ? (
+                      <>
+                        <option value="Stock Correction">
+                          Stock Correction
+                        </option>
+                        <option value="Found Stock">Found Stock</option>
+                        <option value="Customer Return">
+                          Customer Return
+                        </option>
+                        <option value="Other">Other</option>
+                      </>
+                    ) : (
+                      <>
+                        <option value="Damaged">Damaged</option>
+                        <option value="Expired">Expired</option>
+                        <option value="Missing Stock">Missing Stock</option>
+                        <option value="Internal Use">Internal Use</option>
+                        <option value="Stock Correction">
+                          Stock Correction
+                        </option>
+                        <option value="Other">Other</option>
+                      </>
+                    )}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-2 block text-sm font-semibold text-gray-700">
+                    Notes
+                  </label>
+
+                  <textarea
+                    rows="3"
+                    value={adjustment.notes}
+                    onChange={(e) =>
+                      setAdjustment((prev) => ({
+                        ...prev,
+                        notes: e.target.value,
+                      }))
+                    }
+                    placeholder="Explain this stock correction..."
+                    className="w-full rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm outline-none focus:border-purple-500 focus:bg-white focus:ring-4 focus:ring-purple-100"
+                  />
+                </div>
+
+                <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs leading-relaxed text-amber-800">
+                  Use this feature for corrections, returns, damage or missing stock. Record normal supplier deliveries through Purchases.
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={adjusting}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#5b2380] px-5 py-3.5 font-bold text-white disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {adjusting && (
+                    <Loader2 size={18} className="animate-spin" />
+                  )}
+
+                  {adjusting ? "Saving..." : "Save Stock Correction"}
+                </button>
+
+              </form>
+            </div>
           </div>
-        </div>
-      )}
+        )}
 
-      {/* INPUT STYLING */}
+        {/* PRODUCT DETAILS MODAL */}
 
-      <style>{`
-        .product-input {
-          width: 100%;
-          padding: 12px;
-          border: 1px solid #e9dff0;
-          border-radius: 10px;
-          outline: none;
-          background: white;
-          font-size: 14px;
-          color: #321047;
-          transition: border-color 0.2s, box-shadow 0.2s;
-        }
+        {showDetails && selectedProduct && (
+          <div className="fixed inset-0 z-[60] flex items-center justify-center bg-gray-950/60 p-3 backdrop-blur-sm">
 
-        .product-input:focus {
-          border-color: #7135A0;
-          box-shadow: 0 0 0 3px rgba(113, 53, 160, 0.1);
-        }
-      `}</style>
+            <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-3xl bg-white shadow-2xl">
 
+              <div className="flex items-center justify-between border-b border-gray-100 p-5 sm:p-6">
+
+                <div>
+                  <h2 className="text-xl font-extrabold text-[#321047]">
+                    Product Details
+                  </h2>
+
+                  <p className="mt-1 text-xs text-gray-500">
+                    Product information and stock availability
+                  </p>
+                </div>
+
+                <button
+                  onClick={() => setShowDetails(false)}
+                  className="rounded-xl bg-gray-100 p-2.5 text-gray-500 hover:bg-red-50 hover:text-red-600"
+                >
+                  <X size={20} />
+                </button>
+
+              </div>
+
+              <div className="space-y-6 p-5 sm:p-6">
+
+                <div className="flex items-center gap-4">
+
+                  {selectedProduct.imageUrl ? (
+                    <img
+                      src={selectedProduct.imageUrl}
+                      alt={selectedProduct.name}
+                      className="h-20 w-20 rounded-2xl border border-gray-100 object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-20 w-20 items-center justify-center rounded-2xl bg-purple-50 text-purple-700">
+                      <Package size={35} />
+                    </div>
+                  )}
+
+                  <div className="min-w-0">
+                    <h3 className="text-xl font-extrabold text-gray-900">
+                      {selectedProduct.name}
+                    </h3>
+
+                    <p className="mt-1 text-sm text-gray-500">
+                      {selectedProduct.companyName || "No company specified"}
+                    </p>
+
+                    <span
+                      className={`mt-3 inline-flex rounded-full px-3 py-1.5 text-xs font-bold ${getStockStatus(selectedProduct).color}`}
+                    >
+                      {getStockStatus(selectedProduct).label}
+                    </span>
+                  </div>
+
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+
+                  {[
+                    ["Variant", selectedProduct.variant || "—"],
+                    [
+                      "Pack Size",
+                      selectedProduct.packSize
+                        ? `${selectedProduct.packSize}${selectedProduct.packUnit || ""}`
+                        : "—",
+                    ],
+                    ["Selling Price", money(selectedProduct.sellingPrice)],
+                    [
+                      "Available Stock",
+                      `${Number(selectedProduct.quantity || 0)} ${selectedProduct.unit || "pieces"}`,
+                    ],
+                    ["Reorder Level", selectedProduct.reorderLevel ?? 0],
+                  ].map(([label, value]) => (
+                    <div
+                      key={label}
+                      className="rounded-2xl border border-gray-100 bg-gray-50 p-4"
+                    >
+                      <p className="text-xs font-medium uppercase tracking-wide text-gray-400">
+                        {label}
+                      </p>
+
+                      <p className="mt-2 break-words text-base font-bold text-gray-900">
+                        {value}
+                      </p>
+                    </div>
+                  ))}
+
+                </div>
+
+                <div className="flex flex-col gap-3 border-t border-gray-100 pt-5 sm:flex-row">
+
+                  <button
+                    onClick={() => openEdit(selectedProduct)}
+                    className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#5b2380] px-4 py-3 font-bold text-white"
+                  >
+                    <Pencil size={17} />
+                    Edit Details
+                  </button>
+
+                  <button
+                    onClick={() =>
+                      openAdjustment(selectedProduct, "Stock Out")
+                    }
+                    className="flex flex-1 items-center justify-center gap-2 rounded-xl border border-gray-200 px-4 py-3 font-bold text-gray-700"
+                  >
+                    <RefreshCw size={17} />
+                    Stock Correction
+                  </button>
+
+                </div>
+
+              </div>
+            </div>
+          </div>
+        )}
+
+      </div>
     </div>
   );
-}
+};
 
-// -----------------------------------------
-// SUMMARY CARD
-// -----------------------------------------
+// --------------------------------------------------
+// REUSABLE SUMMARY CARD
+// --------------------------------------------------
 
-function SummaryCard({ title, value, subtitle, icon }) {
+const SummaryCard = ({ title, value, icon, color, description }) => {
+  const colors = {
+    purple: "bg-purple-100 text-purple-700",
+    yellow: "bg-amber-100 text-amber-700",
+    red: "bg-red-100 text-red-700",
+  };
+
   return (
-    <div className="rounded-2xl border border-purple-100 bg-white p-5 shadow-sm transition hover:-translate-y-1 hover:shadow-md">
+    <div className="rounded-2xl border border-purple-100 bg-white p-5 shadow-sm sm:p-6">
 
       <div className="flex items-center justify-between">
+
         <div>
-          <p className="text-sm font-medium text-gray-500">
+          <p className="text-sm font-semibold text-gray-500">
             {title}
           </p>
 
-          <h2 className="mt-2 text-3xl font-bold text-[#321047]">
+          <h2 className="mt-2 text-3xl font-extrabold tracking-tight text-gray-900">
             {value}
           </h2>
+
+          <p className="mt-2 text-xs text-gray-400">
+            {description}
+          </p>
         </div>
 
-        <div className="rounded-xl bg-purple-100 p-3 text-[#7135A0]">
+        <div className={`flex h-14 w-14 items-center justify-center rounded-2xl ${colors[color]}`}>
           {icon}
         </div>
+
       </div>
-
-      <p className="mt-3 text-xs text-gray-400">
-        {subtitle}
-      </p>
-
     </div>
   );
-}
+};
 
-// -----------------------------------------
-// REUSABLE FORM FIELD
-// -----------------------------------------
+// --------------------------------------------------
+// REUSABLE EDIT INPUT
+// --------------------------------------------------
 
-function FormField({
+const FormField = ({
   label,
   name,
   value,
   onChange,
   type = "text",
-  placeholder,
   required = false,
-  min,
-  step,
-}) {
-  return (
-    <div>
-      <label className="mb-2 block text-sm font-medium text-gray-700">
-        {label}
-        {required && <span className="ml-1 text-red-500">*</span>}
-      </label>
+}) => (
+  <div>
+    <label className="mb-2 block text-sm font-semibold text-gray-700">
+      {label}
+    </label>
 
-      <input
-        className="product-input"
-        type={type}
-        name={name}
-        value={value}
-        onChange={onChange}
-        placeholder={placeholder}
-        required={required}
-        min={min}
-        step={step}
-      />
-    </div>
-  );
-}
+    <input
+      type={type}
+      name={name}
+      value={value}
+      onChange={onChange}
+      required={required}
+      step={type === "number" ? "any" : undefined}
+      className="w-full rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm outline-none focus:border-purple-500 focus:bg-white focus:ring-4 focus:ring-purple-100"
+    />
+  </div>
+);
 
 export default Products;
