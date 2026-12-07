@@ -19,7 +19,7 @@ import LandingPage from "./pages/LandingPage";
 import Login from "./components/Login";
 import Register from "./components/Register";
 
-// Manager pages and layouts
+// Manager layout and pages
 import ManagerLayout from "./layouts/ManagerLayout";
 import ManagerDashboard from "./pages/ManagerDashboard";
 import Products from "./pages/Products";
@@ -32,13 +32,16 @@ import Purchases from "./pages/Purchases";
 import Suppliers from "./pages/Suppliers";
 import StaffManagement from "./pages/StaffManagement";
 
+// Staff layout (includes StaffSidebar)
+import StaffLayout from "./Layouts/StaffLayout";
+
 // ==========================================
 // STAFF DASHBOARD
 // ==========================================
 
-function StaffDashboard() {
+const StaffDashboard = () => {
   return (
-    <main className="min-h-screen bg-[#FAF7FC] p-8">
+    <main className="min-h-screen bg-[#FAF7FC]">
       <h1 className="text-2xl font-bold text-[#32104F]">
         Staff Dashboard
       </h1>
@@ -48,27 +51,61 @@ function StaffDashboard() {
       </p>
     </main>
   );
-}
+};
+
+// ==========================================
+// STAFF PROFILE PLACEHOLDER
+// ==========================================
+
+const StaffProfile = () => {
+  return (
+    <div className="rounded-2xl bg-white p-6 shadow-sm">
+      <h1 className="text-2xl font-bold text-[#32104F]">
+        My Profile
+      </h1>
+
+      <p className="mt-2 text-gray-500">
+        Your staff profile information will appear here.
+      </p>
+    </div>
+  );
+};
+
+// ==========================================
+// STAFF SETTINGS PLACEHOLDER
+// ==========================================
+
+const StaffSettings = () => {
+  return (
+    <div className="rounded-2xl bg-white p-6 shadow-sm">
+      <h1 className="text-2xl font-bold text-[#32104F]">
+        Staff Settings
+      </h1>
+
+      <p className="mt-2 text-gray-500">
+        Staff account preferences and settings will appear here.
+      </p>
+    </div>
+  );
+};
 
 // ==========================================
 // LOADING SCREEN
 // ==========================================
 
-function LoadingScreen() {
+const LoadingScreen = () => {
   return (
     <div className="flex min-h-screen items-center justify-center bg-[#FAF7FC]">
       <div className="text-center">
-
         <div className="mx-auto mb-4 h-10 w-10 animate-spin rounded-full border-4 border-purple-200 border-t-[#6D28A8]" />
 
         <p className="text-sm font-medium text-[#32104F]">
           Loading your account...
         </p>
-
       </div>
     </div>
   );
-}
+};
 
 // ==========================================
 // DASHBOARD REDIRECTION
@@ -86,7 +123,7 @@ const getDashboardPath = (user) => {
 // PUBLIC ROUTE PROTECTION
 // ==========================================
 
-function PublicRoute({ currentUser, loading }) {
+const PublicRoute = ({ currentUser, loading }) => {
   if (loading) return <LoadingScreen />;
 
   if (currentUser) {
@@ -99,13 +136,13 @@ function PublicRoute({ currentUser, loading }) {
   }
 
   return <Outlet />;
-}
+};
 
 // ==========================================
 // ROLE-BASED ROUTE PROTECTION
 // ==========================================
 
-function RoleRoute({ currentUser, loading, allowedRole }) {
+const RoleRoute = ({ currentUser, loading, allowedRole }) => {
   if (loading) return <LoadingScreen />;
 
   if (!currentUser) {
@@ -122,13 +159,13 @@ function RoleRoute({ currentUser, loading, allowedRole }) {
   }
 
   return <Outlet />;
-}
+};
 
 // ==========================================
 // MAIN APP
 // ==========================================
 
-function App() {
+const App = () => {
   const [currentUser, setCurrentUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState("");
@@ -214,7 +251,6 @@ function App() {
           });
 
           setLoading(false);
-
         } catch (error) {
           console.error("Authentication error:", error);
 
@@ -244,9 +280,7 @@ function App() {
   if (authError) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-[#FAF7FC] px-5">
-
         <div className="max-w-md rounded-2xl bg-white p-8 text-center shadow-lg">
-
           <h2 className="text-xl font-bold text-[#32104F]">
             Account Verification Failed
           </h2>
@@ -261,9 +295,7 @@ function App() {
           >
             Try Again
           </button>
-
         </div>
-
       </main>
     );
   }
@@ -274,7 +306,6 @@ function App() {
 
   return (
     <BrowserRouter>
-
       <Routes>
 
         {/* PUBLIC LANDING PAGE */}
@@ -316,37 +347,72 @@ function App() {
             />
           }
         >
-
           <Route
             path="/manager"
             element={
               <ManagerLayout currentUser={currentUser} />
             }
           >
+            <Route
+              index
+              element={
+                <Navigate
+                  to="/manager/dashboard"
+                  replace
+                />
+              }
+            />
 
             <Route
               path="dashboard"
               element={<ManagerDashboard />}
             />
+
             <Route
-      path="products"
-      element={<Products />}
-    />
-<Route
-  path="stock-movements"
-  element={<StockMovements />}
-/>
-<Route path="sales" element={<Sales />} />
+              path="products"
+              element={<Products />}
+            />
 
-<Route path="daily-sales" element={<DailySales />} />
-<Route path="profit-analysis" element={<ProfitAnalysis />} />
-<Route path="purchases" element={<Purchases />} />
-<Route path="suppliers" element={<Suppliers />} />
-<Route path="staff-management" element={<StaffManagement />} />
-<Route path="settings" element={<Settings />} />
+            <Route
+              path="stock-movements"
+              element={<StockMovements />}
+            />
 
+            <Route
+              path="sales"
+              element={<Sales />}
+            />
+
+            <Route
+              path="daily-sales"
+              element={<DailySales />}
+            />
+
+            <Route
+              path="profit-analysis"
+              element={<ProfitAnalysis />}
+            />
+
+            <Route
+              path="purchases"
+              element={<Purchases />}
+            />
+
+            <Route
+              path="suppliers"
+              element={<Suppliers />}
+            />
+
+            <Route
+              path="staff-management"
+              element={<StaffManagement />}
+            />
+
+            <Route
+              path="settings"
+              element={<Settings />}
+            />
           </Route>
-
         </Route>
 
         {/* ================================== */}
@@ -362,12 +428,53 @@ function App() {
             />
           }
         >
-
           <Route
-            path="/staff/dashboard"
-            element={<StaffDashboard />}
-          />
+            path="/staff"
+            element={
+              <StaffLayout currentUser={currentUser} />
+            }
+          >
+            <Route
+              index
+              element={
+                <Navigate
+                  to="/staff/dashboard"
+                  replace
+                />
+              }
+            />
 
+            <Route
+              path="dashboard"
+              element={<StaffDashboard />}
+            />
+            
+            
+            <Route
+              path="products"
+              element={<Products />}
+            />
+            
+            <Route
+              path="sales"
+              element={<Sales />}
+            />
+
+            <Route
+              path="daily-sales"
+              element={<DailySales />}
+            />
+
+            
+
+
+           
+
+            <Route
+              path="settings"
+              element={<Settings />}
+            />
+          </Route>
         </Route>
 
         {/* ================================== */}
@@ -400,9 +507,8 @@ function App() {
         />
 
       </Routes>
-
     </BrowserRouter>
   );
-}
+};
 
 export default App;
