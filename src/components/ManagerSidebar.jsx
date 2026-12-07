@@ -69,7 +69,7 @@ const menuItems = [
   },
   {
     name: "Staff Management",
-    path: "/manager/staff",
+    path: "/manager/staff-management",
     icon: Users,
   },
   {

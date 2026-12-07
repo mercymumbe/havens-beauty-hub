@@ -30,6 +30,7 @@ import ProfitAnalysis from "./pages/ProfitAnalysis";
 import Settings from "./pages/Settings";
 import Purchases from "./pages/Purchases";
 import Suppliers from "./pages/Suppliers";
+import StaffManagement from "./pages/StaffManagement";
 
 // ==========================================
 // STAFF DASHBOARD
@@ -341,6 +342,7 @@ function App() {
 <Route path="profit-analysis" element={<ProfitAnalysis />} />
 <Route path="purchases" element={<Purchases />} />
 <Route path="suppliers" element={<Suppliers />} />
+<Route path="staff-management" element={<StaffManagement />} />
 <Route path="settings" element={<Settings />} />
 
           </Route>
