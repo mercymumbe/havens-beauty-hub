@@ -7,11 +7,10 @@ import { auth } from "../firebase";
 import {
   LayoutDashboard,
   ShoppingCart,
-  Receipt,
   Package,
   UserRound,
   Settings,
-  LogOut,
+  CalendarDays,
   Menu,
   X,
 } from "lucide-react";
@@ -34,13 +33,13 @@ const StaffSidebar = () => {
      {
       name: "Sales",
       path: "/staff/sales",
-      icon: Receipt,
+      icon: ShoppingCart,
     },
 
     {
       name: "Daily Sales",
       path: "/staff/daily-sales",
-      icon: ShoppingCart,
+      icon: CalendarDays,
     },
    
    
