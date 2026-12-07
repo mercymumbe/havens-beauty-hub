@@ -17,7 +17,7 @@ import {
   Package,
   Plus,
   Search,
-  Edit,
+  Pencil,
   Trash2,
   AlertTriangle,
   CheckCircle,
@@ -513,8 +513,11 @@ function Products() {
       {/* HEADER */}
 
       <div className="mb-5 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+        
         <div>
-
+  <p className="mb-1 text-sm font-medium text-[#8B65A5]">
+            Managers Workspace
+          </p>
           <h1 className="text-2xl font-bold text-[#321047] sm:text-3xl">
             Products
           </h1>
@@ -901,7 +904,7 @@ function Products() {
                             title="Edit product"
                             className="rounded-lg bg-purple-50 p-2 text-[#7135A0] hover:bg-purple-100"
                           >
-                            <Edit size={16} />
+                            <Pencil size={15} /> 
                           </button>
 
                           <button
