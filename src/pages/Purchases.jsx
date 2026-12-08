@@ -114,9 +114,7 @@ const Purchases = () => {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
 
-  // --------------------------------------------------
   // AUTHENTICATED USER
-  // --------------------------------------------------
 
   useEffect(() => {
     const unsubscribe = auth.onAuthStateChanged((user) => {
@@ -126,9 +124,7 @@ const Purchases = () => {
     return unsubscribe;
   }, []);
 
-  // --------------------------------------------------
   // LOAD PRODUCTS, PURCHASES AND SUPPLIERS
-  // --------------------------------------------------
 
   useEffect(() => {
     if (!managerId) {
@@ -880,10 +876,7 @@ const Purchases = () => {
       setSaving(false);
     }
   };
-
-  // --------------------------------------------------
   // DELETE PURCHASE
-  // --------------------------------------------------
 
   const deletePurchase = async (purchase) => {
     if (purchase.businessId !== BUSINESS_ID) {
@@ -919,9 +912,7 @@ const Purchases = () => {
     }
   };
 
-  // --------------------------------------------------
   // RECEIVE PURCHASE AND UPDATE STOCK
-  // --------------------------------------------------
 
   const receivePurchase = async (purchase) => {
     const currentManagerId = auth.currentUser?.uid;
