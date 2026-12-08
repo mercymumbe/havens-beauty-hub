@@ -1,3 +1,4 @@
+
 import { useEffect, useState } from "react";
 
 import {
@@ -49,6 +50,7 @@ import Settings from "./pages/Settings";
 import Purchases from "./pages/Purchases";
 import Suppliers from "./pages/Suppliers";
 import StaffManagement from "./pages/StaffManagement";
+import Profile from "./pages/Profile";
 
 // ==========================================
 // STAFF DASHBOARD
@@ -56,25 +58,13 @@ import StaffManagement from "./pages/StaffManagement";
 
 const StaffDashboard = () => (
   <main className="min-h-screen bg-[#FAF7FC] p-4 sm:p-6">
-    <h1 className="text-2xl font-bold text-[#32104F]">Staff Dashboard</h1>
+    <h1 className="text-2xl font-bold text-[#32104F]">
+      Staff Dashboard
+    </h1>
+
     <p className="mt-2 text-gray-500">
       Welcome to the Havens Beauty Hub staff portal.
     </p>
-  </main>
-);
-
-// ==========================================
-// PROFILE PLACEHOLDER
-// ==========================================
-
-const Profile = () => (
-  <main className="min-h-screen bg-[#FAF7FC] p-4 sm:p-6">
-    <div className="rounded-2xl bg-white p-6 shadow-sm">
-      <h1 className="text-2xl font-bold text-[#32104F]">My Profile</h1>
-      <p className="mt-2 text-gray-500">
-        Your account information will appear here.
-      </p>
-    </div>
   </main>
 );
 
@@ -86,6 +76,7 @@ const LoadingScreen = () => (
   <div className="flex min-h-screen items-center justify-center bg-[#FAF7FC] px-4">
     <div className="text-center">
       <div className="mx-auto mb-4 h-10 w-10 animate-spin rounded-full border-4 border-purple-200 border-t-[#6D28A8]" />
+
       <p className="text-sm font-medium text-[#32104F]">
         Loading your account...
       </p>
@@ -101,19 +92,24 @@ const getDashboardPath = (user) => {
   if (user?.role === "admin") return "/admin/dashboard";
   if (user?.role === "manager") return "/manager/dashboard";
   if (user?.role === "staff") return "/staff/dashboard";
+
   return "/login";
 };
 
 // ==========================================
-// PUBLIC ROUTE PROTECTION (login / register)
-// Logged-in users are sent to their own dashboard
+// PUBLIC ROUTE PROTECTION
 // ==========================================
 
 const PublicRoute = ({ currentUser, loading }) => {
   if (loading) return <LoadingScreen />;
 
   if (currentUser) {
-    return <Navigate to={getDashboardPath(currentUser)} replace />;
+    return (
+      <Navigate
+        to={getDashboardPath(currentUser)}
+        replace
+      />
+    );
   }
 
   return <Outlet />;
@@ -126,10 +122,17 @@ const PublicRoute = ({ currentUser, loading }) => {
 const RoleRoute = ({ currentUser, loading, allowedRole }) => {
   if (loading) return <LoadingScreen />;
 
-  if (!currentUser) return <Navigate to="/login" replace />;
+  if (!currentUser) {
+    return <Navigate to="/login" replace />;
+  }
 
   if (currentUser.role !== allowedRole) {
-    return <Navigate to={getDashboardPath(currentUser)} replace />;
+    return (
+      <Navigate
+        to={getDashboardPath(currentUser)}
+        replace
+      />
+    );
   }
 
   return <Outlet />;
@@ -151,90 +154,126 @@ const App = () => {
   useEffect(() => {
     let isMounted = true;
 
-    const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const wait = (ms) =>
+      new Promise((resolve) => setTimeout(resolve, ms));
 
-    // During registration the profile is saved just AFTER the account is
-    // created. Firestore first shows a local "pending" copy of that save, so
-    // only trust a profile the SERVER has confirmed (no pending writes).
+    // Wait for the server-confirmed user profile.
     const fetchConfirmedProfile = async (uid) => {
       for (let attempt = 0; attempt < 10; attempt++) {
-        const snapshot = await getDoc(doc(db, "users", uid));
+        const snapshot = await getDoc(
+          doc(db, "users", uid)
+        );
 
-        if (snapshot.exists() && !snapshot.metadata.hasPendingWrites) {
+        if (
+          snapshot.exists() &&
+          !snapshot.metadata.hasPendingWrites
+        ) {
           return snapshot.data();
         }
 
         await wait(500);
 
-        // Signed out (or switched account) while waiting
-        if (auth.currentUser?.uid !== uid) return null;
+        // Check whether the user has signed out or switched accounts.
+        if (auth.currentUser?.uid !== uid) {
+          return null;
+        }
       }
 
       return null;
     };
 
-    const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
-      if (!isMounted) return;
+    const unsubscribe = onAuthStateChanged(
+      auth,
+      async (firebaseUser) => {
+        if (!isMounted) return;
 
-      setAuthError("");
+        setAuthError("");
 
-      // No authenticated user
-      if (!firebaseUser) {
-        setCurrentUser(null);
-        setLoading(false);
-        return;
-      }
-
-      // NOTE: loading is NOT set to true here. Doing so would unmount the
-      // Login/Register page and hide any error it needs to show.
-
-      try {
-        const profile = await fetchConfirmedProfile(firebaseUser.uid);
-
-        // A newer auth change (e.g. sign-out) has taken over
-        if (!isMounted || auth.currentUser?.uid !== firebaseUser.uid) return;
-
-        if (!profile) {
-          throw new Error(
-            "Account profile not found. Please check your registration or contact the administrator."
-          );
-        }
-
-        const validRole = ["admin", "manager", "staff"].includes(profile.role);
-        const accountActive =
-          profile.active === true && profile.status === "active";
-        const correctBusiness = profile.businessId === BUSINESS_ID;
-
-        if (!validRole || !accountActive || !correctBusiness) {
-          throw new Error(
-            "Your account is inactive or its permissions are invalid. Please contact your administrator."
-          );
-        }
-
-        setCurrentUser({
-          ...profile,
-          id: firebaseUser.uid,
-          uid: firebaseUser.uid,
-          email: firebaseUser.email,
-        });
-
-        setLoading(false);
-      } catch (error) {
-        console.error("Authentication verification error:", error);
-
-        if (!isMounted || auth.currentUser?.uid !== firebaseUser.uid) return;
-
-        await signOut(auth).catch(() => {});
-
-        if (isMounted) {
+        // No authenticated user.
+        if (!firebaseUser) {
           setCurrentUser(null);
-          setAuthError(
-            error.message || "Unable to verify your account. Please try again."
-          );
           setLoading(false);
+          return;
+        }
+
+        try {
+          const profile = await fetchConfirmedProfile(
+            firebaseUser.uid
+          );
+
+          // A newer authentication event has taken over.
+          if (
+            !isMounted ||
+            auth.currentUser?.uid !== firebaseUser.uid
+          ) {
+            return;
+          }
+
+          if (!profile) {
+            throw new Error(
+              "Account profile not found. Please check your registration or contact the administrator."
+            );
+          }
+
+          const validRole = [
+            "admin",
+            "manager",
+            "staff",
+          ].includes(profile.role);
+
+          const accountActive =
+            profile.active === true &&
+            profile.status === "active";
+
+          const correctBusiness =
+            profile.businessId === BUSINESS_ID;
+
+          if (
+            !validRole ||
+            !accountActive ||
+            !correctBusiness
+          ) {
+            throw new Error(
+              "Your account is inactive or its permissions are invalid. Please contact your administrator."
+            );
+          }
+
+          setCurrentUser({
+            ...profile,
+            id: firebaseUser.uid,
+            uid: firebaseUser.uid,
+            email: firebaseUser.email,
+          });
+
+          setLoading(false);
+        } catch (error) {
+          console.error(
+            "Authentication verification error:",
+            error
+          );
+
+          if (
+            !isMounted ||
+            auth.currentUser?.uid !== firebaseUser.uid
+          ) {
+            return;
+          }
+
+          await signOut(auth).catch(() => {});
+
+          if (isMounted) {
+            setCurrentUser(null);
+
+            setAuthError(
+              error.message ||
+                "Unable to verify your account. Please try again."
+            );
+
+            setLoading(false);
+          }
         }
       }
-    });
+    );
 
     return () => {
       isMounted = false;
@@ -250,11 +289,14 @@ const App = () => {
     return (
       <main className="flex min-h-screen items-center justify-center bg-[#FAF7FC] px-5">
         <div className="w-full max-w-md rounded-2xl bg-white p-8 text-center shadow-lg">
+
           <h2 className="text-xl font-bold text-[#32104F]">
             Account Verification Failed
           </h2>
 
-          <p className="mt-3 text-sm text-gray-500">{authError}</p>
+          <p className="mt-3 text-sm text-gray-500">
+            {authError}
+          </p>
 
           <button
             onClick={() => window.location.reload()}
@@ -273,6 +315,7 @@ const App = () => {
           >
             Return to Login
           </button>
+
         </div>
       </main>
     );
@@ -286,21 +329,36 @@ const App = () => {
     <BrowserRouter>
       <Routes>
 
-        {/* PUBLIC ROUTES */}
+        {/* ==================================
+            PUBLIC ROUTES
+        ================================== */}
 
         <Route
           path="/"
-          element={loading ? <LoadingScreen /> : <LandingPage />}
+          element={
+            loading ? (
+              <LoadingScreen />
+            ) : (
+              <LandingPage />
+            )
+          }
         />
 
         <Route
-          element={<PublicRoute currentUser={currentUser} loading={loading} />}
+          element={
+            <PublicRoute
+              currentUser={currentUser}
+              loading={loading}
+            />
+          }
         >
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
         </Route>
 
-        {/* ADMIN ROUTES */}
+        {/* ==================================
+            ADMIN ROUTES
+        ================================== */}
 
         <Route
           element={
@@ -312,21 +370,68 @@ const App = () => {
           }
         >
           <Route element={<AdminLayout />}>
-            <Route path="/admin/dashboard" element={<AdminDashboard />} />
-            <Route path="/admin/products" element={<Products />} />
-            <Route path="/admin/stock-movements" element={<StockMovements />} />
-            <Route path="/admin/sales" element={<Sales />} />
-            <Route path="/admin/daily-sales" element={<DailySales />} />
-            <Route path="/admin/profit-analysis" element={<ProfitAnalysis />} />
-            <Route path="/admin/purchases" element={<Purchases />} />
-            <Route path="/admin/suppliers" element={<Suppliers />} />
-            <Route path="/admin/staff-management" element={<StaffManagement />} />
-            <Route path="/admin/settings" element={<Settings />} />
-            <Route path="/admin/profile" element={<Profile />} />
+
+            <Route
+              path="/admin/dashboard"
+              element={<AdminDashboard />}
+            />
+
+            <Route
+              path="/admin/products"
+              element={<Products />}
+            />
+
+            <Route
+              path="/admin/stock-movements"
+              element={<StockMovements />}
+            />
+
+            <Route
+              path="/admin/sales"
+              element={<Sales />}
+            />
+
+            <Route
+              path="/admin/daily-sales"
+              element={<DailySales />}
+            />
+
+            <Route
+              path="/admin/profit-analysis"
+              element={<ProfitAnalysis />}
+            />
+
+            <Route
+              path="/admin/purchases"
+              element={<Purchases />}
+            />
+
+            <Route
+              path="/admin/suppliers"
+              element={<Suppliers />}
+            />
+
+            <Route
+              path="/admin/staff-management"
+              element={<StaffManagement />}
+            />
+
+            <Route
+              path="/admin/settings"
+              element={<Settings />}
+            />
+
+            <Route
+              path="/admin/profile"
+              element={<Profile />}
+            />
+
           </Route>
         </Route>
 
-        {/* MANAGER ROUTES */}
+        {/* ==================================
+            MANAGER ROUTES
+        ================================== */}
 
         <Route
           element={
@@ -338,21 +443,68 @@ const App = () => {
           }
         >
           <Route element={<ManagerLayout />}>
-            <Route path="/manager/dashboard" element={<ManagerDashboard />} />
-            <Route path="/manager/products" element={<Products />} />
-            <Route path="/manager/stock-movements" element={<StockMovements />} />
-            <Route path="/manager/sales" element={<Sales />} />
-            <Route path="/manager/daily-sales" element={<DailySales />} />
-            <Route path="/manager/profit-analysis" element={<ProfitAnalysis />} />
-            <Route path="/manager/purchases" element={<Purchases />} />
-            <Route path="/manager/suppliers" element={<Suppliers />} />
-            <Route path="/manager/staff-management" element={<StaffManagement />} />
-            <Route path="/manager/settings" element={<Settings />} />
-            <Route path="/manager/profile" element={<Profile />} />
+
+            <Route
+              path="/manager/dashboard"
+              element={<ManagerDashboard />}
+            />
+
+            <Route
+              path="/manager/products"
+              element={<Products />}
+            />
+
+            <Route
+              path="/manager/stock-movements"
+              element={<StockMovements />}
+            />
+
+            <Route
+              path="/manager/sales"
+              element={<Sales />}
+            />
+
+            <Route
+              path="/manager/daily-sales"
+              element={<DailySales />}
+            />
+
+            <Route
+              path="/manager/profit-analysis"
+              element={<ProfitAnalysis />}
+            />
+
+            <Route
+              path="/manager/purchases"
+              element={<Purchases />}
+            />
+
+            <Route
+              path="/manager/suppliers"
+              element={<Suppliers />}
+            />
+
+            <Route
+              path="/manager/staff-management"
+              element={<StaffManagement />}
+            />
+
+            <Route
+              path="/manager/settings"
+              element={<Settings />}
+            />
+
+            <Route
+              path="/manager/profile"
+              element={<Profile />}
+            />
+
           </Route>
         </Route>
 
-        {/* STAFF ROUTES */}
+        {/* ==================================
+            STAFF ROUTES
+        ================================== */}
 
         <Route
           element={
@@ -364,15 +516,38 @@ const App = () => {
           }
         >
           <Route element={<StaffLayout />}>
-            <Route path="/staff/dashboard" element={<StaffDashboard />} />
-            <Route path="/staff/products" element={<Products />} />
-            <Route path="/staff/sales" element={<Sales />} />
-            <Route path="/staff/daily-sales" element={<DailySales />} />
-            <Route path="/staff/profile" element={<Profile />} />
+
+            <Route
+              path="/staff/dashboard"
+              element={<StaffDashboard />}
+            />
+
+            <Route
+              path="/staff/products"
+              element={<Products />}
+            />
+
+            <Route
+              path="/staff/sales"
+              element={<Sales />}
+            />
+
+            <Route
+              path="/staff/daily-sales"
+              element={<DailySales />}
+            />
+
+            <Route
+              path="/staff/profile"
+              element={<Profile />}
+            />
+
           </Route>
         </Route>
 
-        {/* DASHBOARD REDIRECTION */}
+        {/* ==================================
+            DASHBOARD REDIRECTION
+        ================================== */}
 
         <Route
           path="/dashboard"
@@ -380,22 +555,49 @@ const App = () => {
             loading ? (
               <LoadingScreen />
             ) : currentUser ? (
-              <Navigate to={getDashboardPath(currentUser)} replace />
+              <Navigate
+                to={getDashboardPath(currentUser)}
+                replace
+              />
             ) : (
               <Navigate to="/login" replace />
             )
           }
         />
 
-        {/* ROLE ROOT REDIRECTION */}
+        {/* ==================================
+            ROLE ROOT REDIRECTION
+        ================================== */}
 
-        <Route path="/admin" element={<Navigate to="/admin/dashboard" replace />} />
-        <Route path="/manager" element={<Navigate to="/manager/dashboard" replace />} />
-        <Route path="/staff" element={<Navigate to="/staff/dashboard" replace />} />
+        <Route
+          path="/admin"
+          element={
+            <Navigate to="/admin/dashboard" replace />
+          }
+        />
 
-        {/* UNKNOWN ROUTES */}
+        <Route
+          path="/manager"
+          element={
+            <Navigate to="/manager/dashboard" replace />
+          }
+        />
 
-        <Route path="*" element={<Navigate to="/" replace />} />
+        <Route
+          path="/staff"
+          element={
+            <Navigate to="/staff/dashboard" replace />
+          }
+        />
+
+        {/* ==================================
+            UNKNOWN ROUTES
+        ================================== */}
+
+        <Route
+          path="*"
+          element={<Navigate to="/" replace />}
+        />
 
       </Routes>
     </BrowserRouter>
