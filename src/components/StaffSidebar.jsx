@@ -35,24 +35,13 @@ const StaffSidebar = () => {
       path: "/staff/sales",
       icon: ShoppingCart,
     },
-
-    {
-      name: "Daily Sales",
-      path: "/staff/daily-sales",
-      icon: CalendarDays,
-    },
-   
    
     {
       name: "Profile",
       path: "/staff/profile",
       icon: UserRound,
     },
-    {
-      name: "Settings",
-      path: "/staff/settings",
-      icon: Settings,
-    },
+   
   ];
 
   const handleLogout = async () => {
@@ -138,13 +127,12 @@ const StaffSidebar = () => {
         {/* Logout button */}
         
         <div className="border-t border-white/10 p-4">
-          <button
-            onClick={handleLogout}
-            className="flex w-full items-center gap-3 rounded-xl px-4 py-3 text-sm font-medium text-purple-100 transition hover:bg-red-500/20 hover:text-white"
-          >
-           
-            <span>Logout</span>
-          </button>
+           <button
+          onClick={handleLogout}
+          className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm text-purple-200 transition hover:bg-white/10 hover:text-white"
+        >
+          Log Out
+        </button>
         </div>
       </aside>
     </>
