@@ -1,16 +1,16 @@
 
 import { useState } from "react";
-import { loginUser } from "../firebase";
-import { useNavigate, Link } from "react-router-dom";
-
+import { Link, useNavigate } from "react-router-dom";
 import {
-  Sparkles,
-  Mail,
-  Lock,
-  ArrowRight,
   Eye,
   EyeOff,
+  Mail,
+  LockKeyhole,
+  Sparkles,
+  Loader2,
 } from "lucide-react";
+
+import { loginUser } from "../firebase";
 
 function Login() {
   const navigate = useNavigate();
@@ -18,283 +18,217 @@ function Login() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
-
-  // ==========================================
-  // HANDLE LOGIN
-  // ==========================================
+  const [error, setError] = useState("");
 
   const handleLogin = async (e) => {
     e.preventDefault();
 
-    if (loading) return;
-
     setError("");
-
-    const trimmedEmail = email.trim().toLowerCase();
-
-    if (!trimmedEmail || !password) {
-      setError("Please enter your email and password.");
-      return;
-    }
+    setLoading(true);
 
     try {
-      setLoading(true);
+      // Sign in using the helper in firebase.js
+      const loggedInUser = await loginUser(
+        email.trim().toLowerCase(),
+        password
+      );
 
-      // Authenticate user and retrieve Firestore profile
-      const user = await loginUser(trimmedEmail, password);
+      // Redirect according to the role stored in Firestore
+      switch (loggedInUser.role) {
+        case "admin":
+          navigate("/admin/dashboard", { replace: true });
+          break;
 
-      // Redirect according to the user's role
-      if (user.role === "manager") {
-        navigate("/manager/dashboard", {
-          replace: true,
-        });
-      } else if (user.role === "staff") {
-        navigate("/staff/dashboard", {
-          replace: true,
-        });
-      } else {
-        setError(
-          "Your account does not have a valid role. Please contact your manager."
-        );
+        case "manager":
+          navigate("/manager/dashboard", { replace: true });
+          break;
+
+        case "staff":
+          navigate("/staff/dashboard", { replace: true });
+          break;
+
+        default:
+          setError("Your account has an invalid role. Please contact the administrator.");
+          break;
       }
-
     } catch (err) {
       console.error("Login error:", err);
 
-      // Firebase Authentication errors
-      if (
-        [
-          "auth/invalid-credential",
-          "auth/wrong-password",
-          "auth/user-not-found",
-          "auth/invalid-login-credentials",
-        ].includes(err.code)
-      ) {
-        setError("Incorrect email or password.");
+      const errorMessages = {
+        "auth/invalid-credential": "Incorrect email or password.",
+        "auth/user-not-found": "No account was found with this email.",
+        "auth/wrong-password": "Incorrect email or password.",
+        "auth/invalid-email": "Please enter a valid email address.",
+        "auth/too-many-requests":
+          "Too many login attempts. Please try again later.",
+        "auth/network-request-failed":
+          "Network error. Please check your internet connection.",
+      };
 
-      } else if (err.code === "auth/invalid-email") {
-        setError("Please enter a valid email address.");
-
-      } else if (err.code === "auth/too-many-requests") {
-        setError(
-          "Too many login attempts. Please try again later."
-        );
-
-      } else if (err.code === "auth/network-request-failed") {
-        setError(
-          "Network error. Please check your internet connection."
-        );
-
-      // Firestore profile errors
-      } else if (err.message === "User profile not found.") {
-        setError(
-          "Your account profile has not been set up. Please contact your manager."
-        );
-
-      } else if (err.message === "Invalid user role.") {
-        setError(
-          "Your account role is invalid. Please contact your manager."
-        );
-
-      } else if (
-        err.message ===
-        "Your account is awaiting manager approval."
-      ) {
-        setError(
-          "Your account is awaiting manager approval."
-        );
-
-      } else if (
-        err.message ===
-        "Your account registration was rejected."
-      ) {
-        setError(
-          "Your registration was rejected. Please contact your manager."
-        );
-
-      } else if (
-        err.message === "Your account is not active."
-      ) {
-        setError(
-          "Your account is inactive. Please contact your manager."
-        );
-
-      } else if (
-        err.message ===
-        "Your account has not been assigned to a business."
-      ) {
-        setError(
-          "Your account has not been assigned to a business. Please contact your manager."
-        );
-
-      } else {
-        setError(
-          err.message || "Login failed. Please try again."
-        );
-      }
-
+      setError(
+        errorMessages[err.code] ||
+          err.message ||
+          "Unable to sign in. Please try again."
+      );
     } finally {
       setLoading(false);
     }
   };
 
-  // ==========================================
-  // LOGIN PAGE
-  // ==========================================
-
   return (
-    <main className="min-h-screen bg-[#FAF7FC] px-5 py-12">
+    <div className="min-h-screen bg-[#FAF7FC] flex items-center justify-center px-4 py-8">
+      <div className="w-full max-w-md">
 
-      {/* Logo */}
-      <div className="mx-auto mb-10 max-w-md text-center">
-        <Link to="/" className="inline-block">
-          <div className="mb-3 inline-block rounded-xl bg-[#32104F] p-3 text-[#D6A84F]">
-            <Sparkles size={30} />
+        {/* Branding */}
+        <div className="text-center mb-8">
+          <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-[#32104F] shadow-lg">
+            <Sparkles size={32} className="text-[#D6A84F]" />
           </div>
 
-          <h1 className="text-xl font-bold tracking-wide text-[#32104F]">
+          <h1 className="text-2xl sm:text-3xl font-bold text-[#32104F]">
             HAVENS BEAUTY HUB
           </h1>
-        </Link>
-      </div>
-
-      {/* Login Card */}
-      <section className="mx-auto max-w-md rounded-2xl border border-purple-100 bg-white p-7 shadow-lg sm:p-10">
-
-        <div className="text-center">
-          <h2 className="text-sm font-semibold text-[#D6A84F]">
-            STAFF AND MANAGEMENT PORTAL
-          </h2>
 
           <p className="mt-2 text-sm text-gray-500">
-            Login to access your inventory dashboard.
+            Stock and Inventory Management System
           </p>
         </div>
 
-        {/* Error Message */}
-        {error && (
-          <div
-            role="alert"
-            className="mt-6 rounded-lg bg-red-50 p-3 text-sm text-red-600"
-          >
-            {error}
+        {/* Login Card */}
+        <div className="rounded-2xl bg-white p-6 sm:p-8 shadow-xl border border-purple-100">
+
+          <div className="mb-7">
+            <h2 className="text-2xl font-bold text-gray-800">
+              Welcome Back
+            </h2>
+
+            <p className="mt-2 text-sm text-gray-500">
+              Sign in to access your account and dashboard.
+            </p>
           </div>
-        )}
 
-        {/* Login Form */}
-        <form
-          onSubmit={handleLogin}
-          className="mt-8 space-y-5"
-        >
-
-          {/* Email */}
-          <div>
-            <label className="mb-2 block text-sm font-medium text-[#32104F]">
-              Email Address
-            </label>
-
-            <div className="flex items-center rounded-lg border border-purple-100 px-4 focus-within:border-[#6D28A8]">
-              <Mail
-                size={18}
-                className="text-[#A855C9]"
-              />
-
-              <input
-                type="email"
-                placeholder="Enter your email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                required
-                autoComplete="email"
-                className="w-full bg-transparent px-3 py-3 text-sm outline-none"
-              />
+          {/* Error Message */}
+          {error && (
+            <div className="mb-5 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+              {error}
             </div>
-          </div>
+          )}
 
-          {/* Password */}
-          <div>
-            <label className="mb-2 block text-sm font-medium text-[#32104F]">
-              Password
-            </label>
+          <form onSubmit={handleLogin} className="space-y-5">
 
-            <div className="flex items-center rounded-lg border border-purple-100 px-4 focus-within:border-[#6D28A8]">
-              <Lock
-                size={18}
-                className="text-[#A855C9]"
-              />
-
-              <input
-                type={showPassword ? "text" : "password"}
-                placeholder="Enter your password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-                autoComplete="current-password"
-                className="w-full bg-transparent px-3 py-3 text-sm outline-none"
-              />
-
-              <button
-                type="button"
-                onClick={() =>
-                  setShowPassword(!showPassword)
-                }
-                className="text-gray-400 hover:text-[#6D28A8]"
-                aria-label={
-                  showPassword
-                    ? "Hide password"
-                    : "Show password"
-                }
+            {/* Email */}
+            <div>
+              <label
+                htmlFor="email"
+                className="mb-2 block text-sm font-medium text-gray-700"
               >
-                {showPassword ? (
-                  <EyeOff size={18} />
-                ) : (
-                  <Eye size={18} />
-                )}
-              </button>
+                Email Address
+              </label>
+
+              <div className="relative">
+                <Mail
+                  size={19}
+                  className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
+                />
+
+                <input
+                  id="email"
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="Enter your email"
+                  autoComplete="email"
+                  required
+                  className="w-full rounded-lg border border-gray-200 py-3 pl-10 pr-4 text-sm outline-none transition focus:border-[#6D28A8] focus:ring-2 focus:ring-purple-100"
+                />
+              </div>
             </div>
-          </div>
 
-          {/* Forgot Password */}
-          <div className="text-right">
-            <Link
-              to="/forgot-password"
-              className="text-xs font-medium text-[#6D28A8] hover:text-[#32104F]"
+            {/* Password */}
+            <div>
+              <label
+                htmlFor="password"
+                className="mb-2 block text-sm font-medium text-gray-700"
+              >
+                Password
+              </label>
+
+              <div className="relative">
+                <LockKeyhole
+                  size={19}
+                  className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
+                />
+
+                <input
+                  id="password"
+                  type={showPassword ? "text" : "password"}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Enter your password"
+                  autoComplete="current-password"
+                  required
+                  className="w-full rounded-lg border border-gray-200 py-3 pl-10 pr-12 text-sm outline-none transition focus:border-[#6D28A8] focus:ring-2 focus:ring-purple-100"
+                />
+
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-[#6D28A8]"
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                >
+                  {showPassword ? (
+                    <EyeOff size={19} />
+                  ) : (
+                    <Eye size={19} />
+                  )}
+                </button>
+              </div>
+            </div>
+
+            {/* Forgot Password */}
+            <div className="flex justify-end">
+              <Link
+                to="/forgot-password"
+                className="text-sm font-medium text-[#6D28A8] hover:underline"
+              >
+                Forgot password?
+              </Link>
+            </div>
+
+            {/* Login Button */}
+            <button
+              type="submit"
+              disabled={loading}
+              className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#32104F] py-3 font-semibold text-white transition hover:bg-[#6D28A8] disabled:cursor-not-allowed disabled:opacity-60"
             >
-              Forgot Password?
-            </Link>
+              {loading ? (
+                <>
+                  <Loader2 size={19} className="animate-spin" />
+                  Signing in...
+                </>
+              ) : (
+                "Sign In"
+              )}
+            </button>
+          </form>
+
+          {/* Registration Link */}
+          <div className="mt-7 border-t border-gray-100 pt-6 text-center">
+            <p className="text-sm text-gray-600">
+              Don't have an account?{" "}
+              <Link
+                to="/register"
+                className="font-semibold text-[#6D28A8] hover:underline"
+              >
+                Create Account
+              </Link>
+            </p>
           </div>
+        </div>
 
-          {/* Login Button */}
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full rounded-lg bg-[#6D28A8] px-6 py-3 text-sm font-semibold text-white transition hover:bg-[#32104F] disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {loading ? "Signing In..." : "Login"}
-
-            {!loading && (
-              <ArrowRight
-                className="ml-2 inline"
-                size={18}
-              />
-            )}
-          </button>
-        </form>
-
-        {/* Register Link */}
-        <p className="mt-8 text-center text-sm text-gray-500">
-          Don't have an account?{" "}
-          <Link
-            to="/register"
-            className="font-semibold text-[#6D28A8] hover:text-[#32104F]"
-          >
-            Create Account
-          </Link>
-        </p>
-      </section>
-    </main>
+      </div>
+    </div>
   );
 }
 
