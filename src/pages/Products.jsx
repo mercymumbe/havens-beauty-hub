@@ -29,9 +29,11 @@ import {
   ArrowUpCircle,
 } from "lucide-react";
 
-// --------------------------------------------------
-// HELPERS
-// --------------------------------------------------
+// =====================================================
+// CONFIGURATION
+// =====================================================
+
+const BUSINESS_ID = "havens-beauty-hub";
 
 const money = (amount) =>
   new Intl.NumberFormat("en-KE", {
@@ -40,8 +42,13 @@ const money = (amount) =>
     maximumFractionDigits: 2,
   }).format(Number(amount || 0));
 
+// stockQuantity is the authoritative stock field.
+// quantity is retained for compatibility with older pages.
+const getQuantity = (product) =>
+  Number(product.stockQuantity ?? product.quantity ?? 0);
+
 const getStockStatus = (product) => {
-  const quantity = Number(product.quantity || 0);
+  const quantity = getQuantity(product);
   const reorderLevel = Number(product.reorderLevel || 0);
 
   if (quantity <= 0) {
@@ -64,6 +71,23 @@ const getStockStatus = (product) => {
   };
 };
 
+const getFirebaseError = (err, fallback) => {
+  console.error(fallback, err);
+
+  if (
+    err.code === "permission-denied" ||
+    err.code === "firestore/permission-denied"
+  ) {
+    return "Permission denied. Check that your account is active and that the document belongs to Havens Beauty Hub.";
+  }
+
+  if (err.code === "unavailable") {
+    return "Unable to connect to Firebase. Check your internet connection.";
+  }
+
+  return err.message || fallback;
+};
+
 const emptyEditForm = {
   companyName: "",
   name: "",
@@ -76,12 +100,15 @@ const emptyEditForm = {
   imageUrl: "",
 };
 
-// --------------------------------------------------
+// =====================================================
 // PRODUCTS COMPONENT
-// --------------------------------------------------
+// =====================================================
 
 const Products = () => {
-  const [managerId, setManagerId] = useState("");
+  const [userRole, setUserRole] = useState("");
+  const [userUid, setUserUid] = useState("");
+  const [userEmail, setUserEmail] = useState("");
+
   const [products, setProducts] = useState([]);
 
   const [loading, setLoading] = useState(true);
@@ -110,52 +137,100 @@ const Products = () => {
     notes: "",
   });
 
-  // --------------------------------------------------
-  // IDENTIFY THE MANAGER ACCOUNT
-  // --------------------------------------------------
+  const canManageProducts = ["admin", "manager"].includes(userRole);
+
+  // ===================================================
+  // IDENTIFY SIGNED-IN USER AND VERIFY PROFILE
+  // ===================================================
 
   useEffect(() => {
-    const resolveManager = async () => {
-      const uid = auth.currentUser?.uid;
+    let cancelled = false;
 
-      if (!uid) {
-        setError("Please sign in again to access inventory.");
-        setLoading(false);
+    const resolveUser = async () => {
+      const currentUser = auth.currentUser;
+
+      if (!currentUser) {
+        if (!cancelled) {
+          setError("Please sign in again to access inventory.");
+          setLoading(false);
+        }
         return;
       }
 
       try {
-        const userSnapshot = await getDoc(doc(db, "users", uid));
+        const userRef = doc(db, "users", currentUser.uid);
+        const userSnapshot = await getDoc(userRef);
 
-        if (userSnapshot.exists()) {
-          const userData = userSnapshot.data();
-          setManagerId(userData.managerId || uid);
-        } else {
-          setManagerId(uid);
+        if (!userSnapshot.exists()) {
+          throw new Error("Your user profile was not found.");
+        }
+
+        const userData = userSnapshot.data();
+        const role = String(userData.role || "").toLowerCase();
+
+        if (
+          userData.status !== "active" ||
+          userData.active !== true
+        ) {
+          throw new Error(
+            "Your account is not active. Please contact the administrator."
+          );
+        }
+
+        if (userData.businessId !== BUSINESS_ID) {
+          throw new Error(
+            "Your account does not belong to Havens Beauty Hub."
+          );
+        }
+
+        if (!["admin", "manager", "staff"].includes(role)) {
+          throw new Error("Your account does not have inventory access.");
+        }
+
+        if (!cancelled) {
+          setUserUid(currentUser.uid);
+          setUserEmail(currentUser.email || "");
+          setUserRole(role);
+          setError("");
         }
       } catch (err) {
-        console.error("Unable to identify manager:", err);
-        setError("Unable to identify your inventory account.");
-        setLoading(false);
+        if (!cancelled) {
+          setError(
+            getFirebaseError(
+              err,
+              "Unable to verify your account."
+            )
+          );
+          setLoading(false);
+        }
       }
     };
 
-    resolveManager();
+    resolveUser();
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  // --------------------------------------------------
+  // ===================================================
   // PRODUCTS FIRESTORE LISTENER
-  // --------------------------------------------------
+  // ===================================================
 
   useEffect(() => {
-    if (!managerId) return;
+    if (!userUid || !userRole) return;
+
+    setLoading(true);
+
+    // Firestore rules require the businessId field.
+    // This query is compatible with sameBusiness(resource.data).
 
     const productsQuery = query(
       collection(db, "products"),
-      where("managerId", "==", managerId)
+      where("businessId", "==", BUSINESS_ID)
     );
 
-    const unsubscribeProducts = onSnapshot(
+    const unsubscribe = onSnapshot(
       productsQuery,
       (snapshot) => {
         const productList = snapshot.docs
@@ -170,20 +245,22 @@ const Products = () => {
 
         setProducts(productList);
         setLoading(false);
+        setError("");
       },
       (err) => {
-        console.error("Products loading error:", err);
-        setError("Unable to load products.");
+        setError(
+          getFirebaseError(err, "Unable to load products.")
+        );
         setLoading(false);
       }
     );
 
-    return () => unsubscribeProducts();
-  }, [managerId]);
+    return () => unsubscribe();
+  }, [userUid, userRole]);
 
-  // --------------------------------------------------
+  // ===================================================
   // SUMMARY STATISTICS
-  // --------------------------------------------------
+  // ===================================================
 
   const stats = useMemo(() => {
     const totalProducts = products.length;
@@ -205,9 +282,9 @@ const Products = () => {
     };
   }, [products]);
 
-  // --------------------------------------------------
+  // ===================================================
   // FILTER PRODUCTS
-  // --------------------------------------------------
+  // ===================================================
 
   const filteredProducts = useMemo(() => {
     return products.filter((product) => {
@@ -229,9 +306,9 @@ const Products = () => {
     });
   }, [products, search, statusFilter]);
 
-  // --------------------------------------------------
+  // ===================================================
   // PRODUCT DESCRIPTION
-  // --------------------------------------------------
+  // ===================================================
 
   const productDescription = (product) => {
     const details = [];
@@ -247,20 +324,22 @@ const Products = () => {
     return details.join(" • ");
   };
 
-  // --------------------------------------------------
+  // ===================================================
   // PRODUCT DETAILS
-  // --------------------------------------------------
+  // ===================================================
 
   const openDetails = (product) => {
     setSelectedProduct(product);
     setShowDetails(true);
   };
 
-  // --------------------------------------------------
-  // EDIT PRODUCT DETAILS
-  // --------------------------------------------------
+  // ===================================================
+  // EDIT PRODUCT
+  // ===================================================
 
   const openEdit = (product) => {
+    if (!canManageProducts) return;
+
     setEditingProduct(product);
 
     setEditForm({
@@ -301,7 +380,12 @@ const Products = () => {
     setError("");
     setSuccess("");
 
-    if (!editingProduct || !managerId) return;
+    if (!canManageProducts) {
+      setError("Only Admin and Manager accounts can edit products.");
+      return;
+    }
+
+    if (!editingProduct || !userUid) return;
 
     const name = editForm.name.trim();
     const sellingPrice = Number(editForm.sellingPrice);
@@ -359,17 +443,20 @@ const Products = () => {
           throw new Error("Product no longer exists.");
         }
 
-        if (snapshot.data().managerId !== managerId) {
-          throw new Error("You cannot edit this product.");
+        const existingProduct = snapshot.data();
+
+        if (existingProduct.businessId !== BUSINESS_ID) {
+          throw new Error("This product belongs to another business.");
         }
 
         transaction.update(productRef, {
+          businessId: BUSINESS_ID,
           companyName: editForm.companyName.trim(),
           name,
           sellingPrice,
           unit: editForm.unit,
           packSize,
-          packUnit: packSize ? editForm.packUnit : "",
+          packUnit: packSize !== null ? editForm.packUnit : "",
           variant: editForm.variant.trim(),
           reorderLevel,
           imageUrl: editForm.imageUrl.trim(),
@@ -380,18 +467,21 @@ const Products = () => {
       setSuccess("Product details updated successfully.");
       closeEdit();
     } catch (err) {
-      console.error(err);
-      setError(err.message || "Unable to update product.");
+      setError(
+        getFirebaseError(err, "Unable to update product.")
+      );
     } finally {
       setSaving(false);
     }
   };
 
-  // --------------------------------------------------
+  // ===================================================
   // STOCK ADJUSTMENTS
-  // --------------------------------------------------
+  // ===================================================
 
   const openAdjustment = (product, type = "Stock Out") => {
+    if (!canManageProducts) return;
+
     setSelectedProduct(product);
 
     setAdjustment({
@@ -412,7 +502,12 @@ const Products = () => {
     setError("");
     setSuccess("");
 
-    if (!selectedProduct || !managerId) return;
+    if (!canManageProducts) {
+      setError("Only Admin and Manager accounts can adjust stock.");
+      return;
+    }
+
+    if (!selectedProduct || !userUid) return;
 
     const quantity = Number(adjustment.quantity);
 
@@ -429,6 +524,14 @@ const Products = () => {
     setAdjusting(true);
 
     try {
+      const currentUser = auth.currentUser;
+
+      if (!currentUser) {
+        throw new Error(
+          "Your session has expired. Please sign in again."
+        );
+      }
+
       const productRef = doc(
         db,
         "products",
@@ -448,11 +551,12 @@ const Products = () => {
 
         const product = snapshot.data();
 
-        if (product.managerId !== managerId) {
-          throw new Error("You cannot adjust this product.");
+        if (product.businessId !== BUSINESS_ID) {
+          throw new Error("This product belongs to another business.");
         }
 
-        const previousQuantity = Number(product.quantity || 0);
+        const previousQuantity = getQuantity(product);
+
         const isStockIn = adjustment.type === "Stock In";
 
         const newQuantity = isStockIn
@@ -465,27 +569,45 @@ const Products = () => {
           );
         }
 
+        // stockQuantity is required by the current rules.
+        // quantity is mirrored for compatibility with older pages.
+
         transaction.update(productRef, {
+          stockQuantity: newQuantity,
           quantity: newQuantity,
           updatedAt: serverTimestamp(),
         });
 
+        // Stock movements must contain businessId.
+        // Rules allow creation but prohibit editing and deletion.
+
         transaction.set(movementRef, {
+          businessId: BUSINESS_ID,
+
           productId: selectedProduct.id,
           productName: product.name || "",
+          sku: product.sku || "",
           companyName: product.companyName || "",
+
           packSize: product.packSize || null,
           packUnit: product.packUnit || "",
           variant: product.variant || "",
+
           type: adjustment.type,
           quantity,
           previousQuantity,
           newQuantity,
+
           reason: adjustment.reason,
           notes: adjustment.notes.trim(),
+
           reference: "MANUAL-ADJUSTMENT",
-          managerId,
-          recordedBy: auth.currentUser?.email || "",
+
+          managerId: userUid,
+          recordedBy: currentUser.email || "",
+          recordedByUid: userUid,
+          recordedByRole: userRole,
+
           createdAt: serverTimestamp(),
         });
       });
@@ -494,16 +616,17 @@ const Products = () => {
       setShowAdjustment(false);
       setSelectedProduct(null);
     } catch (err) {
-      console.error("Adjustment error:", err);
-      setError(err.message || "Unable to adjust stock.");
+      setError(
+        getFirebaseError(err, "Unable to adjust stock.")
+      );
     } finally {
       setAdjusting(false);
     }
   };
 
-  // --------------------------------------------------
+  // ===================================================
   // LOADING
-  // --------------------------------------------------
+  // ===================================================
 
   if (loading) {
     return (
@@ -518,9 +641,9 @@ const Products = () => {
     );
   }
 
-  // --------------------------------------------------
+  // ===================================================
   // PAGE UI
-  // --------------------------------------------------
+  // ===================================================
 
   return (
     <div className="min-h-screen bg-[#f8f7fc] px-2 py-2 sm:px-6 lg:px-8">
@@ -529,12 +652,14 @@ const Products = () => {
         {/* HEADER */}
 
         <div className="flex flex-col gap-3 pb-4">
-          <div className="flex items-center gap-3">
-            <div>
-              <h1 className="text-2xl font-extrabold tracking-tight text-[#321047] sm:text-3xl">
-                Products & Inventory
-              </h1>
-            </div>
+          <div>
+            <h1 className="text-2xl font-extrabold tracking-tight text-[#321047] sm:text-3xl">
+              Products & Inventory
+            </h1>
+
+            <p className="mt-1 text-sm text-gray-500">
+              Manage products and monitor available stock.
+            </p>
           </div>
         </div>
 
@@ -565,6 +690,14 @@ const Products = () => {
             >
               <X size={17} />
             </button>
+          </div>
+        )}
+
+        {/* ROLE INFORMATION */}
+
+        {!canManageProducts && (
+          <div className="rounded-xl border border-blue-100 bg-blue-50 p-4 text-sm text-blue-800">
+            You have read-only inventory access. Contact an Admin or Manager if product details or stock need to be changed.
           </div>
         )}
 
@@ -602,7 +735,6 @@ const Products = () => {
 
         {(stats.lowStock > 0 || stats.outOfStock > 0) && (
           <div className="overflow-hidden rounded-2xl border border-amber-200 bg-white">
-
             <div className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
 
               <div className="flex items-start gap-3">
@@ -623,7 +755,6 @@ const Products = () => {
               </div>
 
               <div className="flex flex-wrap gap-2">
-
                 <button
                   onClick={() => setStatusFilter("Low Stock")}
                   className="rounded-xl bg-amber-50 px-4 py-2.5 text-sm font-semibold text-amber-800"
@@ -637,7 +768,6 @@ const Products = () => {
                 >
                   View out of stock
                 </button>
-
               </div>
             </div>
           </div>
@@ -647,10 +777,7 @@ const Products = () => {
 
         <div className="overflow-hidden rounded-2xl border border-purple-100 bg-white shadow-sm">
 
-          {/* TABLE HEADER */}
-
           <div className="border-b border-purple-100 p-5 sm:p-6">
-
             <div className="flex flex-col gap-5 xl:flex-row xl:items-center xl:justify-between">
 
               <div>
@@ -697,7 +824,6 @@ const Products = () => {
           {/* TABLE */}
 
           <div className="overflow-x-auto">
-
             <table className="w-full min-w-[850px] text-left">
 
               <thead className="bg-[#faf8fd] text-xs uppercase tracking-wider text-gray-500">
@@ -738,10 +864,7 @@ const Products = () => {
                     return (
                       <tr key={product.id} className="bg-white">
 
-                        {/* PRODUCT */}
-
                         <td className="px-6 py-4">
-
                           <div className="flex items-center gap-3">
 
                             {product.imageUrl ? (
@@ -757,7 +880,6 @@ const Products = () => {
                             )}
 
                             <div className="min-w-0">
-
                               <p className="font-bold text-gray-900">
                                 {product.name}
                               </p>
@@ -771,12 +893,9 @@ const Products = () => {
                                   {productDescription(product)}
                                 </p>
                               )}
-
                             </div>
                           </div>
                         </td>
-
-                        {/* SELLING PRICE */}
 
                         <td className="whitespace-nowrap px-6 py-4">
                           <span className="font-bold text-gray-800">
@@ -784,12 +903,10 @@ const Products = () => {
                           </span>
                         </td>
 
-                        {/* AVAILABLE STOCK */}
-
                         <td className="px-6 py-4">
                           <div className="flex flex-col">
                             <span className="text-base font-extrabold text-gray-900">
-                              {Number(product.quantity || 0)}
+                              {getQuantity(product)}
                             </span>
 
                             <span className="text-xs text-gray-400">
@@ -798,13 +915,9 @@ const Products = () => {
                           </div>
                         </td>
 
-                        {/* REORDER LEVEL */}
-
                         <td className="px-6 py-4 text-sm font-medium text-gray-600">
                           {Number(product.reorderLevel || 0)}
                         </td>
-
-                        {/* STATUS */}
 
                         <td className="px-6 py-4">
                           <span
@@ -813,8 +926,6 @@ const Products = () => {
                             {status.label}
                           </span>
                         </td>
-
-                        {/* ACTIONS */}
 
                         <td className="px-6 py-4">
                           <div className="flex items-center gap-2">
@@ -827,33 +938,37 @@ const Products = () => {
                               <Eye size={16} />
                             </button>
 
-                            <button
-                              onClick={() => openEdit(product)}
-                              title="Edit product"
-                              className="rounded-lg border border-purple-100 bg-purple-50 p-2.5 text-purple-700"
-                            >
-                              <Pencil size={16} />
-                            </button>
+                            {canManageProducts && (
+                              <>
+                                <button
+                                  onClick={() => openEdit(product)}
+                                  title="Edit product"
+                                  className="rounded-lg border border-purple-100 bg-purple-50 p-2.5 text-purple-700"
+                                >
+                                  <Pencil size={16} />
+                                </button>
 
-                            <button
-                              onClick={() =>
-                                openAdjustment(product, "Stock In")
-                              }
-                              title="Record stock correction in"
-                              className="rounded-lg border border-green-100 bg-green-50 p-2.5 text-green-700"
-                            >
-                              <ArrowDownCircle size={16} />
-                            </button>
+                                <button
+                                  onClick={() =>
+                                    openAdjustment(product, "Stock In")
+                                  }
+                                  title="Record stock correction in"
+                                  className="rounded-lg border border-green-100 bg-green-50 p-2.5 text-green-700"
+                                >
+                                  <ArrowDownCircle size={16} />
+                                </button>
 
-                            <button
-                              onClick={() =>
-                                openAdjustment(product, "Stock Out")
-                              }
-                              title="Record stock loss"
-                              className="rounded-lg border border-orange-100 bg-orange-50 p-2.5 text-orange-700"
-                            >
-                              <ArrowUpCircle size={16} />
-                            </button>
+                                <button
+                                  onClick={() =>
+                                    openAdjustment(product, "Stock Out")
+                                  }
+                                  title="Record stock loss"
+                                  className="rounded-lg border border-orange-100 bg-orange-50 p-2.5 text-orange-700"
+                                >
+                                  <ArrowUpCircle size={16} />
+                                </button>
+                              </>
+                            )}
 
                           </div>
                         </td>
@@ -866,7 +981,6 @@ const Products = () => {
               </tbody>
             </table>
           </div>
-
         </div>
 
         {/* EDIT PRODUCT MODAL */}
@@ -907,7 +1021,7 @@ const Products = () => {
                   <p className="font-semibold">Current stock</p>
 
                   <p className="mt-1 text-lg font-extrabold">
-                    {Number(editingProduct.quantity || 0)}{" "}
+                    {getQuantity(editingProduct)}{" "}
                     {editingProduct.unit || "pieces"}
                   </p>
 
@@ -1083,7 +1197,7 @@ const Products = () => {
                   </p>
 
                   <p className="mt-1 text-3xl font-extrabold text-[#321047]">
-                    {Number(selectedProduct.quantity || 0)}{" "}
+                    {getQuantity(selectedProduct)}{" "}
                     <span className="text-base font-medium text-gray-500">
                       {selectedProduct.unit || "pieces"}
                     </span>
@@ -1292,7 +1406,7 @@ const Products = () => {
                     ["Selling Price", money(selectedProduct.sellingPrice)],
                     [
                       "Available Stock",
-                      `${Number(selectedProduct.quantity || 0)} ${selectedProduct.unit || "pieces"}`,
+                      `${getQuantity(selectedProduct)} ${selectedProduct.unit || "pieces"}`,
                     ],
                     ["Reorder Level", selectedProduct.reorderLevel ?? 0],
                   ].map(([label, value]) => (
@@ -1312,27 +1426,29 @@ const Products = () => {
 
                 </div>
 
-                <div className="flex flex-col gap-3 border-t border-gray-100 pt-5 sm:flex-row">
+                {canManageProducts && (
+                  <div className="flex flex-col gap-3 border-t border-gray-100 pt-5 sm:flex-row">
 
-                  <button
-                    onClick={() => openEdit(selectedProduct)}
-                    className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#5b2380] px-4 py-3 font-bold text-white"
-                  >
-                    <Pencil size={17} />
-                    Edit Details
-                  </button>
+                    <button
+                      onClick={() => openEdit(selectedProduct)}
+                      className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#5b2380] px-4 py-3 font-bold text-white"
+                    >
+                      <Pencil size={17} />
+                      Edit Details
+                    </button>
 
-                  <button
-                    onClick={() =>
-                      openAdjustment(selectedProduct, "Stock Out")
-                    }
-                    className="flex flex-1 items-center justify-center gap-2 rounded-xl border border-gray-200 px-4 py-3 font-bold text-gray-700"
-                  >
-                    <RefreshCw size={17} />
-                    Stock Correction
-                  </button>
+                    <button
+                      onClick={() =>
+                        openAdjustment(selectedProduct, "Stock Out")
+                      }
+                      className="flex flex-1 items-center justify-center gap-2 rounded-xl border border-gray-200 px-4 py-3 font-bold text-gray-700"
+                    >
+                      <RefreshCw size={17} />
+                      Stock Correction
+                    </button>
 
-                </div>
+                  </div>
+                )}
 
               </div>
             </div>
@@ -1344,11 +1460,17 @@ const Products = () => {
   );
 };
 
-// --------------------------------------------------
+// =====================================================
 // REUSABLE SUMMARY CARD
-// --------------------------------------------------
+// =====================================================
 
-const SummaryCard = ({ title, value, icon, color, description }) => {
+const SummaryCard = ({
+  title,
+  value,
+  icon,
+  color,
+  description,
+}) => {
   const colors = {
     purple: "bg-purple-100 text-purple-700",
     yellow: "bg-amber-100 text-amber-700",
@@ -1374,7 +1496,9 @@ const SummaryCard = ({ title, value, icon, color, description }) => {
           </p>
         </div>
 
-        <div className={`flex h-14 w-14 items-center justify-center rounded-2xl ${colors[color]}`}>
+        <div
+          className={`flex h-14 w-14 items-center justify-center rounded-2xl ${colors[color]}`}
+        >
           {icon}
         </div>
 
@@ -1383,9 +1507,9 @@ const SummaryCard = ({ title, value, icon, color, description }) => {
   );
 };
 
-// --------------------------------------------------
+// =====================================================
 // REUSABLE EDIT INPUT
-// --------------------------------------------------
+// =====================================================
 
 const FormField = ({
   label,

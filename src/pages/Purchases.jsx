@@ -1,3 +1,4 @@
+
 import { useEffect, useMemo, useState } from "react";
 
 import {
@@ -33,6 +34,8 @@ import {
   Users,
 } from "lucide-react";
 
+const BUSINESS_ID = "havens-beauty-hub";
+
 const money = (value) =>
   new Intl.NumberFormat("en-KE", {
     style: "currency",
@@ -43,9 +46,7 @@ const money = (value) =>
 const formatDate = (value) => {
   if (!value) return "—";
 
-  const date = value.toDate
-    ? value.toDate()
-    : new Date(value);
+  const date = value.toDate ? value.toDate() : new Date(value);
 
   if (Number.isNaN(date.getTime())) return "—";
 
@@ -81,7 +82,9 @@ const emptyNewProduct = {
 };
 
 const Purchases = () => {
-  const managerId = auth.currentUser?.uid;
+  const [managerId, setManagerId] = useState(
+    auth.currentUser?.uid || ""
+  );
 
   const [products, setProducts] = useState([]);
   const [purchases, setPurchases] = useState([]);
@@ -112,36 +115,56 @@ const Purchases = () => {
   const [statusFilter, setStatusFilter] = useState("All");
 
   // --------------------------------------------------
+  // AUTHENTICATED USER
+  // --------------------------------------------------
+
+  useEffect(() => {
+    const unsubscribe = auth.onAuthStateChanged((user) => {
+      setManagerId(user?.uid || "");
+    });
+
+    return unsubscribe;
+  }, []);
+
+  // --------------------------------------------------
   // LOAD PRODUCTS, PURCHASES AND SUPPLIERS
   // --------------------------------------------------
 
   useEffect(() => {
     if (!managerId) {
+      setProducts([]);
+      setPurchases([]);
+      setSuppliers([]);
       setLoading(false);
       setError("Please sign in again to access purchases.");
       return;
     }
 
+    setLoading(true);
+    setError("");
+
+    // Firestore rules require businessId on these collections.
     const productsQuery = query(
       collection(db, "products"),
-      where("managerId", "==", managerId)
+      where("businessId", "==", BUSINESS_ID)
     );
 
     const purchasesQuery = query(
       collection(db, "purchases"),
-      where("managerId", "==", managerId)
+      where("businessId", "==", BUSINESS_ID)
     );
 
     const suppliersQuery = query(
       collection(db, "suppliers"),
-      where("managerId", "==", managerId)
+      where("businessId", "==", BUSINESS_ID)
     );
 
     let productsLoaded = false;
     let purchasesLoaded = false;
+    let suppliersLoaded = false;
 
     const finishLoading = () => {
-      if (productsLoaded && purchasesLoaded) {
+      if (productsLoaded && purchasesLoaded && suppliersLoaded) {
         setLoading(false);
       }
     };
@@ -162,7 +185,8 @@ const Purchases = () => {
       (err) => {
         console.error("Products loading error:", err);
         setError(err.message || "Could not load products.");
-        setLoading(false);
+        productsLoaded = true;
+        finishLoading();
       }
     );
 
@@ -188,7 +212,8 @@ const Purchases = () => {
       (err) => {
         console.error("Purchases loading error:", err);
         setError(err.message || "Could not load purchases.");
-        setLoading(false);
+        purchasesLoaded = true;
+        finishLoading();
       }
     );
 
@@ -205,10 +230,15 @@ const Purchases = () => {
         );
 
         setSuppliers(records);
+
+        suppliersLoaded = true;
+        finishLoading();
       },
       (err) => {
         console.error("Suppliers loading error:", err);
         setError(err.message || "Could not load suppliers.");
+        suppliersLoaded = true;
+        finishLoading();
       }
     );
 
@@ -275,41 +305,29 @@ const Purchases = () => {
       cancelled: cancelled.length,
 
       pendingValue: ordered.reduce(
-        (sum, purchase) =>
-          sum + Number(purchase.total || 0),
+        (sum, purchase) => sum + Number(purchase.total || 0),
         0
       ),
 
       receivedValue: received.reduce(
-        (sum, purchase) =>
-          sum + Number(purchase.total || 0),
+        (sum, purchase) => sum + Number(purchase.total || 0),
         0
       ),
     };
   }, [purchases]);
 
-  // Search now includes product names.
   const filteredPurchases = useMemo(() => {
     return purchases.filter((purchase) => {
       const searchText = search.toLowerCase().trim();
 
       const matchesSearch =
-        (purchase.supplier || "")
-          .toLowerCase()
-          .includes(searchText) ||
-        (purchase.invoiceNumber || "")
-          .toLowerCase()
-          .includes(searchText) ||
-        (purchase.purchaseNumber || "")
-          .toLowerCase()
-          .includes(searchText) ||
-        getPurchaseProductNames(purchase)
-          .toLowerCase()
-          .includes(searchText);
+        (purchase.supplier || "").toLowerCase().includes(searchText) ||
+        (purchase.invoiceNumber || "").toLowerCase().includes(searchText) ||
+        (purchase.purchaseNumber || "").toLowerCase().includes(searchText) ||
+        getPurchaseProductNames(purchase).toLowerCase().includes(searchText);
 
       const matchesStatus =
-        statusFilter === "All" ||
-        purchase.status === statusFilter;
+        statusFilter === "All" || purchase.status === statusFilter;
 
       return matchesSearch && matchesStatus;
     });
@@ -317,8 +335,7 @@ const Purchases = () => {
 
   const purchaseTotal = cart.reduce(
     (sum, item) =>
-      sum +
-      Number(item.quantity) * Number(item.unitCost),
+      sum + Number(item.quantity) * Number(item.unitCost),
     0
   );
 
@@ -382,8 +399,8 @@ const Purchases = () => {
   // --------------------------------------------------
 
   const startEditPurchase = (purchase) => {
-    if (!managerId || purchase.managerId !== managerId) {
-      setError("You do not have permission to edit this purchase.");
+    if (purchase.businessId !== BUSINESS_ID) {
+      setError("This purchase does not belong to this business.");
       return;
     }
 
@@ -406,9 +423,7 @@ const Purchases = () => {
 
     setForm({
       supplier: purchase.supplier || "",
-      supplierId:
-        matchingSupplier?.id ||
-        (purchase.supplier ? "legacy" : ""),
+      supplierId: matchingSupplier?.id || "",
       invoiceNumber: purchase.invoiceNumber || "",
       orderDate:
         purchase.orderDate ||
@@ -426,6 +441,7 @@ const Purchases = () => {
           quantity,
           unitCost,
           lineTotal: quantity * unitCost,
+          isNewProduct: false,
         };
       })
     );
@@ -484,14 +500,12 @@ const Purchases = () => {
     if (existing) {
       setCart((previous) =>
         previous.map((item) =>
-          item.productId === selectedProductData.id &&
-          !item.isNewProduct
+          item.productId === selectedProductData.id && !item.isNewProduct
             ? {
                 ...item,
                 quantity: item.quantity + quantity,
                 unitCost: cost,
-                lineTotal:
-                  (item.quantity + quantity) * cost,
+                lineTotal: (item.quantity + quantity) * cost,
               }
             : item
         )
@@ -540,24 +554,18 @@ const Purchases = () => {
     const reorderLevel = Number(newProduct.reorderLevel);
 
     const packSize =
-      newProduct.packSize === ""
-        ? null
-        : Number(newProduct.packSize);
+      newProduct.packSize === "" ? null : Number(newProduct.packSize);
 
     const packUnit = newProduct.packUnit.trim();
     const variant = newProduct.variant.trim();
 
     if (!companyName || !name || !category) {
-      setError(
-        "Enter the company name, product name and category."
-      );
+      setError("Enter the company name, product name and category.");
       return;
     }
 
-    if (!supplier) {
-      setError(
-        "Please select a supplier before adding a new product."
-      );
+    if (!supplier || !form.supplierId) {
+      setError("Please select a registered supplier first.");
       return;
     }
 
@@ -583,10 +591,7 @@ const Purchases = () => {
       return;
     }
 
-    if (
-      newProduct.unit === "pieces" &&
-      !Number.isInteger(quantity)
-    ) {
+    if (newProduct.unit === "pieces" && !Number.isInteger(quantity)) {
       setError("Quantity for pieces must be a whole number.");
       return;
     }
@@ -605,36 +610,29 @@ const Purchases = () => {
     }
 
     if (newProduct.packSize !== "" && !packUnit) {
-      setError(
-        "Please select the pack size measurement unit."
-      );
+      setError("Please select the pack size measurement unit.");
       return;
     }
 
     if (sku) {
       const duplicateSku = products.some(
-        (product) =>
-          product.sku?.toLowerCase() === sku.toLowerCase()
+        (product) => product.sku?.toLowerCase() === sku.toLowerCase()
       );
 
       const duplicateCartSku = cart.some(
-        (item) =>
-          item.sku?.toLowerCase() === sku.toLowerCase()
+        (item) => item.sku?.toLowerCase() === sku.toLowerCase()
       );
 
       if (duplicateSku || duplicateCartSku) {
-        setError(
-          "This product code already exists. Use a different SKU."
-        );
+        setError("This product code already exists. Use a different SKU.");
         return;
       }
     }
 
-    const temporaryId = doc(
-      collection(db, "products")
-    ).id;
+    const temporaryId = doc(collection(db, "products")).id;
 
     const productDetails = {
+      businessId: BUSINESS_ID,
       companyName,
       name,
       sku,
@@ -661,7 +659,7 @@ const Purchases = () => {
         category,
         supplier,
         unit: newProduct.unit,
-        packSize: productDetails.packSize,
+        packSize,
         packUnit: productDetails.packUnit,
         variant,
         quantity,
@@ -725,12 +723,7 @@ const Purchases = () => {
       return;
     }
 
-    if (
-      form.supplierId === "legacy" ||
-      !suppliers.some(
-        (supplier) => supplier.id === form.supplierId
-      )
-    ) {
+    if (!suppliers.some((supplier) => supplier.id === form.supplierId)) {
       setError("Please select a valid registered supplier.");
       return;
     }
@@ -774,12 +767,7 @@ const Purchases = () => {
         if (item.isNewProduct) {
           productId = item.temporaryId || item.productId;
 
-          const productRef = doc(
-            db,
-            "products",
-            productId
-          );
-
+          const productRef = doc(db, "products", productId);
           const details = item.newProductDetails;
 
           if (!details) {
@@ -790,7 +778,9 @@ const Purchases = () => {
 
           batch.set(productRef, {
             ...details,
+            businessId: BUSINESS_ID,
             supplier: form.supplier.trim(),
+            stockQuantity: 0,
             quantity: 0,
             managerId: currentManagerId,
             archived: false,
@@ -810,8 +800,7 @@ const Purchases = () => {
           variant: item.variant || "",
           quantity: Number(item.quantity),
           unitCost: Number(item.unitCost),
-          lineTotal:
-            Number(item.quantity) * Number(item.unitCost),
+          lineTotal: Number(item.quantity) * Number(item.unitCost),
         });
       }
 
@@ -821,6 +810,7 @@ const Purchases = () => {
       );
 
       const purchaseData = {
+        businessId: BUSINESS_ID,
         supplier: form.supplier.trim(),
         supplierId: form.supplierId,
         invoiceNumber: form.invoiceNumber.trim(),
@@ -838,16 +828,12 @@ const Purchases = () => {
       };
 
       if (editingPurchase) {
-        if (editingPurchase.managerId !== currentManagerId) {
-          throw new Error(
-            "You do not have permission to edit this purchase."
-          );
+        if (editingPurchase.businessId !== BUSINESS_ID) {
+          throw new Error("This purchase does not belong to this business.");
         }
 
         if (editingPurchase.status !== "Ordered") {
-          throw new Error(
-            "Only pending purchase orders can be edited."
-          );
+          throw new Error("Only pending purchase orders can be edited.");
         }
 
         batch.update(
@@ -855,16 +841,14 @@ const Purchases = () => {
           purchaseData
         );
       } else {
-        const purchaseRef = doc(
-          collection(db, "purchases")
-        );
+        const purchaseRef = doc(collection(db, "purchases"));
 
         batch.set(purchaseRef, {
           ...purchaseData,
           purchaseNumber: `PUR-${Date.now()}`,
           status: "Ordered",
           managerId: currentManagerId,
-          createdBy: auth.currentUser.email || currentManagerId,
+          createdBy: auth.currentUser?.email || currentManagerId,
           createdByUid: currentManagerId,
           createdAt: serverTimestamp(),
         });
@@ -873,10 +857,7 @@ const Purchases = () => {
       await batch.commit();
 
       const wasEditing = Boolean(editingPurchase);
-
-      const addedNewProducts = cart.some(
-        (item) => item.isNewProduct
-      );
+      const addedNewProducts = cart.some((item) => item.isNewProduct);
 
       closeForm();
 
@@ -892,7 +873,7 @@ const Purchases = () => {
 
       setError(
         err.code === "permission-denied"
-          ? "Firestore denied this operation. Please check your Firestore security rules."
+          ? "Firestore denied this operation. Check that your account is active and that the selected supplier and products belong to this business."
           : err.message || "Could not save purchase order. Please try again."
       );
     } finally {
@@ -905,17 +886,13 @@ const Purchases = () => {
   // --------------------------------------------------
 
   const deletePurchase = async (purchase) => {
-    if (!managerId || purchase.managerId !== managerId) {
-      setError(
-        "You do not have permission to delete this purchase."
-      );
+    if (purchase.businessId !== BUSINESS_ID) {
+      setError("This purchase does not belong to this business.");
       return;
     }
 
     if (purchase.status !== "Ordered") {
-      setError(
-        "Only pending purchase orders can be deleted."
-      );
+      setError("Only pending purchase orders can be deleted.");
       return;
     }
 
@@ -929,9 +906,7 @@ const Purchases = () => {
     setSuccess("");
 
     try {
-      await deleteDoc(
-        doc(db, "purchases", purchase.id)
-      );
+      await deleteDoc(doc(db, "purchases", purchase.id));
 
       if (selectedPurchase?.id === purchase.id) {
         setSelectedPurchase(null);
@@ -940,9 +915,7 @@ const Purchases = () => {
       setSuccess("Purchase order deleted successfully.");
     } catch (err) {
       console.error("Delete purchase error:", err);
-      setError(
-        err.message || "Could not delete purchase order."
-      );
+      setError(err.message || "Could not delete purchase order.");
     }
   };
 
@@ -958,6 +931,11 @@ const Purchases = () => {
       return;
     }
 
+    if (purchase.businessId !== BUSINESS_ID) {
+      setError("This purchase does not belong to this business.");
+      return;
+    }
+
     const confirmed = window.confirm(
       `Mark ${purchase.purchaseNumber || "this purchase"} as received? This will add its quantities to stock.`
     );
@@ -969,34 +947,23 @@ const Purchases = () => {
     setSuccess("");
 
     try {
-      const purchaseRef = doc(
-        db,
-        "purchases",
-        purchase.id
-      );
+      const purchaseRef = doc(db, "purchases", purchase.id);
 
       await runTransaction(db, async (transaction) => {
-        const purchaseSnapshot =
-          await transaction.get(purchaseRef);
+        const purchaseSnapshot = await transaction.get(purchaseRef);
 
         if (!purchaseSnapshot.exists()) {
-          throw new Error(
-            "This purchase order no longer exists."
-          );
+          throw new Error("This purchase order no longer exists.");
         }
 
         const savedPurchase = purchaseSnapshot.data();
 
-        if (savedPurchase.managerId !== currentManagerId) {
-          throw new Error(
-            "You do not have permission to receive this purchase."
-          );
+        if (savedPurchase.businessId !== BUSINESS_ID) {
+          throw new Error("This purchase belongs to another business.");
         }
 
         if (savedPurchase.status !== "Ordered") {
-          throw new Error(
-            "This purchase has already been processed."
-          );
+          throw new Error("This purchase has already been processed.");
         }
 
         const items = savedPurchase.items || [];
@@ -1005,9 +972,10 @@ const Purchases = () => {
           throw new Error("This purchase has no products.");
         }
 
-        const productSnapshots = [];
+        // Aggregate quantities by product ID.
+        // This prevents duplicate product lines from overwriting stock.
+        const aggregatedItems = new Map();
 
-        // Complete all reads before transaction writes.
         for (const item of items) {
           if (!item.productId) {
             throw new Error(
@@ -1015,14 +983,38 @@ const Purchases = () => {
             );
           }
 
-          const productRef = doc(
-            db,
-            "products",
-            item.productId
-          );
+          const quantity = Number(item.quantity);
 
-          const productSnapshot =
-            await transaction.get(productRef);
+          if (!Number.isFinite(quantity) || quantity <= 0) {
+            throw new Error("A purchase contains an invalid quantity.");
+          }
+
+          const existing = aggregatedItems.get(item.productId);
+
+          if (existing) {
+            existing.quantity += quantity;
+          } else {
+            aggregatedItems.set(item.productId, {
+              productId: item.productId,
+              productName: item.productName || "",
+              sku: item.sku || "",
+              companyName: item.companyName || "",
+              packSize: item.packSize || null,
+              packUnit: item.packUnit || "",
+              variant: item.variant || "",
+              quantity,
+            });
+          }
+        }
+
+        const productEntries = Array.from(aggregatedItems.values());
+
+        // Read every product before making any transaction writes.
+        const productSnapshots = [];
+
+        for (const item of productEntries) {
+          const productRef = doc(db, "products", item.productId);
+          const productSnapshot = await transaction.get(productRef);
 
           if (!productSnapshot.exists()) {
             throw new Error(
@@ -1032,91 +1024,69 @@ const Purchases = () => {
 
           const productData = productSnapshot.data();
 
-          if (productData.managerId !== currentManagerId) {
+          if (productData.businessId !== BUSINESS_ID) {
             throw new Error(
-              `You do not own ${item.productName || "this product"}.`
-            );
-          }
-
-          const quantity = Number(item.quantity);
-
-          if (!Number.isFinite(quantity) || quantity <= 0) {
-            throw new Error(
-              "A purchase contains an invalid quantity."
+              `${item.productName || "This product"} belongs to another business.`
             );
           }
 
           if (
             (productData.unit || "pieces") === "pieces" &&
-            !Number.isInteger(quantity)
+            !Number.isInteger(item.quantity)
           ) {
             throw new Error(
               `Invalid quantity for ${item.productName || "a product"}.`
             );
           }
 
+          // Support older records that used quantity.
+          const previousQuantity =
+            Number(productData.stockQuantity ?? productData.quantity) || 0;
+
           productSnapshots.push({
             ref: productRef,
             data: productData,
             item,
-            quantity,
+            previousQuantity,
+            newQuantity: previousQuantity + item.quantity,
           });
         }
 
+        // All reads are complete. It is now safe to write.
         productSnapshots.forEach((entry) => {
-          const previousQuantity =
-            Number(entry.data.quantity) || 0;
-
-          const newQuantity =
-            previousQuantity + entry.quantity;
-
-          const movementRef = doc(
-            collection(db, "stockMovements")
-          );
+          const movementRef = doc(collection(db, "stockMovements"));
 
           transaction.update(entry.ref, {
-            quantity: newQuantity,
+            stockQuantity: entry.newQuantity,
+            quantity: entry.newQuantity,
             updatedAt: serverTimestamp(),
           });
 
           transaction.set(movementRef, {
+            businessId: BUSINESS_ID,
             productId: entry.item.productId,
             productName:
-              entry.item.productName ||
-              entry.data.name ||
-              "",
-            sku:
-              entry.item.sku ||
-              entry.data.sku ||
-              "",
+              entry.item.productName || entry.data.name || "",
+            sku: entry.item.sku || entry.data.sku || "",
             companyName:
-              entry.item.companyName ||
-              entry.data.companyName ||
-              "",
+              entry.item.companyName || entry.data.companyName || "",
             packSize:
-              entry.item.packSize ||
-              entry.data.packSize ||
-              null,
+              entry.item.packSize ?? entry.data.packSize ?? null,
             packUnit:
-              entry.item.packUnit ||
-              entry.data.packUnit ||
-              "",
+              entry.item.packUnit || entry.data.packUnit || "",
             variant:
-              entry.item.variant ||
-              entry.data.variant ||
-              "",
+              entry.item.variant || entry.data.variant || "",
             type: "Stock In",
-            quantity: entry.quantity,
-            previousQuantity,
-            newQuantity,
+            quantity: entry.item.quantity,
+            previousQuantity: entry.previousQuantity,
+            newQuantity: entry.newQuantity,
             reason: `Purchase received: ${savedPurchase.purchaseNumber || purchase.id}`,
             reference:
               savedPurchase.invoiceNumber ||
               savedPurchase.purchaseNumber ||
               purchase.id,
             managerId: currentManagerId,
-            recordedBy:
-              auth.currentUser?.email || currentManagerId,
+            recordedBy: auth.currentUser?.email || currentManagerId,
             recordedByUid: currentManagerId,
             createdAt: serverTimestamp(),
           });
@@ -1125,21 +1095,25 @@ const Purchases = () => {
         transaction.update(purchaseRef, {
           status: "Received",
           receivedAt: serverTimestamp(),
-          receivedBy:
-            auth.currentUser?.email || currentManagerId,
+          receivedBy: auth.currentUser?.email || currentManagerId,
           receivedByUid: currentManagerId,
           updatedAt: serverTimestamp(),
         });
       });
 
       setSuccess(
-        "Purchase received successfully. Product quantities and stock movements have been updated."
+        "Purchase received successfully. Product stock and stock movements have been updated."
       );
 
       setSelectedPurchase(null);
     } catch (err) {
       console.error("Receiving purchase error:", err);
-      setError(err.message || "Could not receive purchase.");
+
+      setError(
+        err.code === "permission-denied"
+          ? "Firestore denied the stock update. Check your product and stock movement rules and confirm that the documents have the correct businessId."
+          : err.message || "Could not receive purchase."
+      );
     } finally {
       setReceivingId(null);
     }
@@ -1167,14 +1141,12 @@ const Purchases = () => {
 
   return (
     <div className="min-h-screen w-full min-w-0 max-w-full overflow-x-hidden bg-[#FAF7FC] p-3 sm:p-5">
-
       {/* HEADER */}
       <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div>
           <h1 className="text-2xl font-bold text-[#321047] sm:text-3xl">
             Purchases
           </h1>
-
           <p className="mt-1 text-sm text-gray-500">
             Manage supplier orders and incoming stock.
           </p>
@@ -1200,16 +1172,8 @@ const Purchases = () => {
       {error && (
         <div className="mb-4 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
           <AlertCircle size={18} className="mt-0.5 shrink-0" />
-
-          <span className="min-w-0 flex-1 break-words">
-            {error}
-          </span>
-
-          <button
-            type="button"
-            onClick={() => setError("")}
-            className="ml-auto"
-          >
+          <span className="min-w-0 flex-1 break-words">{error}</span>
+          <button type="button" onClick={() => setError("")}>
             <X size={16} />
           </button>
         </div>
@@ -1218,16 +1182,8 @@ const Purchases = () => {
       {success && (
         <div className="mb-4 flex items-start gap-2 rounded-xl border border-green-200 bg-green-50 p-3 text-sm text-green-700">
           <CheckCircle size={18} className="mt-0.5 shrink-0" />
-
-          <span className="min-w-0 flex-1">
-            {success}
-          </span>
-
-          <button
-            type="button"
-            onClick={() => setSuccess("")}
-            className="ml-auto"
-          >
+          <span className="min-w-0 flex-1">{success}</span>
+          <button type="button" onClick={() => setSuccess("")}>
             <X size={16} />
           </button>
         </div>
@@ -1273,10 +1229,7 @@ const Purchases = () => {
               className="rounded-2xl border border-purple-100 bg-white p-4 shadow-sm"
             >
               <div className="mb-3 flex items-center justify-between">
-                <span className="text-sm text-gray-500">
-                  {item.label}
-                </span>
-
+                <span className="text-sm text-gray-500">{item.label}</span>
                 <Icon size={21} className={item.color} />
               </div>
 
@@ -1294,13 +1247,9 @@ const Purchases = () => {
 
       {/* PURCHASE HISTORY */}
       <section className="overflow-hidden rounded-2xl border border-purple-100 bg-white shadow-sm">
-
         <div className="flex flex-col justify-between gap-3 border-b border-gray-100 p-4 sm:flex-row sm:items-center">
           <div>
-            <h2 className="font-bold text-[#321047]">
-              Purchase History
-            </h2>
-
+            <h2 className="font-bold text-[#321047]">Purchase History</h2>
             <p className="mt-1 text-xs text-gray-500">
               Track supplier orders, products and delivery status.
             </p>
@@ -1309,7 +1258,6 @@ const Purchases = () => {
           <div className="flex flex-col gap-2 sm:flex-row">
             <div className="flex items-center gap-2 rounded-xl border border-purple-100 px-3 py-2">
               <Search size={17} className="text-gray-400" />
-
               <input
                 type="text"
                 value={search}
@@ -1377,7 +1325,6 @@ const Purchases = () => {
                       <p className="font-semibold text-[#321047]">
                         {purchase.purchaseNumber || "—"}
                       </p>
-
                       <p className="mt-1 text-xs text-gray-400">
                         {purchase.invoiceNumber || "No invoice reference"}
                       </p>
@@ -1387,7 +1334,6 @@ const Purchases = () => {
                       {purchase.supplier || "—"}
                     </td>
 
-                    {/* NEW PRODUCT NAME COLUMN */}
                     <td className="max-w-[280px] px-4 py-4">
                       <div className="space-y-3">
                         {(purchase.items || []).length > 0 ? (
@@ -1432,9 +1378,7 @@ const Purchases = () => {
                     </td>
 
                     <td className="px-4 py-4 text-gray-600">
-                      {purchase.itemCount ||
-                        purchase.items?.length ||
-                        0} units
+                      {purchase.itemCount || purchase.items?.length || 0} units
                     </td>
 
                     <td className="px-4 py-4 font-semibold text-[#321047]">
@@ -1455,9 +1399,7 @@ const Purchases = () => {
                       <div className="flex items-center gap-2">
                         <button
                           type="button"
-                          onClick={() =>
-                            setSelectedPurchase(purchase)
-                          }
+                          onClick={() => setSelectedPurchase(purchase)}
                           title="View purchase"
                           className="rounded-lg border border-purple-100 p-2 text-[#7135A0] hover:bg-purple-50"
                         >
@@ -1468,9 +1410,7 @@ const Purchases = () => {
                           <>
                             <button
                               type="button"
-                              onClick={() =>
-                                startEditPurchase(purchase)
-                              }
+                              onClick={() => startEditPurchase(purchase)}
                               title="Edit purchase"
                               className="rounded-lg border border-purple-100 p-2 text-[#7135A0] hover:bg-purple-50"
                             >
@@ -1479,9 +1419,7 @@ const Purchases = () => {
 
                             <button
                               type="button"
-                              onClick={() =>
-                                deletePurchase(purchase)
-                              }
+                              onClick={() => deletePurchase(purchase)}
                               title="Delete purchase"
                               className="rounded-lg border border-red-100 p-2 text-red-600 hover:bg-red-50"
                             >
@@ -1490,9 +1428,7 @@ const Purchases = () => {
 
                             <button
                               type="button"
-                              onClick={() =>
-                                receivePurchase(purchase)
-                              }
+                              onClick={() => receivePurchase(purchase)}
                               disabled={receivingId === purchase.id}
                               title="Mark as received"
                               className="flex items-center gap-1 rounded-lg bg-green-600 px-3 py-2 text-xs font-semibold text-white hover:bg-green-700 disabled:opacity-50"
@@ -1502,7 +1438,6 @@ const Purchases = () => {
                               ) : (
                                 <Truck size={15} />
                               )}
-
                               Receive
                             </button>
                           </>
@@ -1521,7 +1456,6 @@ const Purchases = () => {
       {showForm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/50 p-3 sm:p-5">
           <div className="my-auto w-full max-w-4xl overflow-hidden rounded-2xl bg-white shadow-2xl">
-
             <div className="flex items-center justify-between border-b border-gray-100 p-4 sm:p-5">
               <div>
                 <h2 className="text-lg font-bold text-[#321047]">
@@ -1529,7 +1463,6 @@ const Purchases = () => {
                     ? "Edit Purchase Order"
                     : "Create Purchase Order"}
                 </h2>
-
                 <p className="mt-1 text-xs text-gray-500">
                   Record products, pack sizes and product variants.
                 </p>
@@ -1546,10 +1479,8 @@ const Purchases = () => {
 
             <form onSubmit={createPurchase} noValidate>
               <div className="max-h-[70vh] space-y-5 overflow-y-auto p-4 sm:p-5">
-
                 {/* PURCHASE INFORMATION */}
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-
                   <div>
                     <label className="mb-2 block text-xs font-semibold text-[#321047]">
                       Supplier Name *
@@ -1558,24 +1489,13 @@ const Purchases = () => {
                     <select
                       required
                       value={form.supplierId}
-                      onChange={(e) =>
-                        handleSupplierChange(e.target.value)
-                      }
+                      onChange={(e) => handleSupplierChange(e.target.value)}
                       className="w-full rounded-xl border border-purple-100 bg-white px-3 py-3 text-sm outline-none focus:border-[#7135A0]"
                     >
                       <option value="">Select a supplier</option>
 
-                      {form.supplierId === "legacy" && (
-                        <option value="legacy">
-                          {form.supplier} (previous supplier)
-                        </option>
-                      )}
-
                       {suppliers.map((supplier) => (
-                        <option
-                          key={supplier.id}
-                          value={supplier.id}
-                        >
+                        <option key={supplier.id} value={supplier.id}>
                           {supplier.name}
                         </option>
                       ))}
@@ -1603,7 +1523,6 @@ const Purchases = () => {
                     <label className="mb-2 block text-xs font-semibold text-[#321047]">
                       Invoice / Reference Number
                     </label>
-
                     <input
                       type="text"
                       value={form.invoiceNumber}
@@ -1622,7 +1541,6 @@ const Purchases = () => {
                     <label className="mb-2 block text-xs font-semibold text-[#321047]">
                       Purchase Date *
                     </label>
-
                     <input
                       required
                       type="date"
@@ -1641,7 +1559,6 @@ const Purchases = () => {
                     <label className="mb-2 block text-xs font-semibold text-[#321047]">
                       Notes
                     </label>
-
                     <input
                       type="text"
                       value={form.notes}
@@ -1684,7 +1601,6 @@ const Purchases = () => {
                       onClick={() => {
                         setProductMode("new");
                         setError("");
-
                         setNewProduct((previous) => ({
                           ...previous,
                           supplier: form.supplier,
@@ -1705,7 +1621,6 @@ const Purchases = () => {
                   {productMode === "existing" && (
                     <div className="rounded-xl border border-purple-100 bg-[#FAF7FC] p-4">
                       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-
                         <div className="sm:col-span-3">
                           <label className="mb-2 block text-xs font-semibold text-[#321047]">
                             Select Existing Product
@@ -1715,37 +1630,27 @@ const Purchases = () => {
                             value={selectedProduct}
                             onChange={(e) => {
                               const productId = e.target.value;
-
                               const product = products.find(
                                 (item) => item.id === productId
                               );
 
                               setSelectedProduct(productId);
-                              setItemCost(
-                                product?.buyingPrice ?? ""
-                              );
+                              setItemCost(product?.buyingPrice ?? "");
                             }}
                             className="w-full rounded-xl border border-purple-100 bg-white px-3 py-3 text-sm outline-none focus:border-[#7135A0]"
                           >
                             <option value="">Choose a product</option>
 
                             {availableProducts.map((product) => (
-                              <option
-                                key={product.id}
-                                value={product.id}
-                              >
+                              <option key={product.id} value={product.id}>
                                 {product.name}
-                                {product.variant
-                                  ? ` - ${product.variant}`
-                                  : ""}
+                                {product.variant ? ` - ${product.variant}` : ""}
                                 {product.packSize
                                   ? ` (${product.packSize}${product.packUnit || ""})`
                                   : ""}
-                                {product.sku
-                                  ? ` [${product.sku}]`
-                                  : ""}
+                                {product.sku ? ` [${product.sku}]` : ""}
                                 {" — "}
-                                Stock: {product.quantity || 0}{" "}
+                                Stock: {product.stockQuantity ?? product.quantity ?? 0}{" "}
                                 {product.unit || "pieces"}
                               </option>
                             ))}
@@ -1758,19 +1663,16 @@ const Purchases = () => {
                               <strong>Company:</strong>{" "}
                               {selectedProductData.companyName || "—"}
                             </p>
-
                             <p className="mt-1">
                               <strong>Stock unit:</strong>{" "}
                               {selectedProductData.unit || "pieces"}
                             </p>
-
                             <p className="mt-1">
                               <strong>Pack size:</strong>{" "}
                               {selectedProductData.packSize
                                 ? `${selectedProductData.packSize} ${selectedProductData.packUnit || ""} each`
                                 : "Not specified"}
                             </p>
-
                             <p className="mt-1">
                               <strong>Colour / Variant:</strong>{" "}
                               {selectedProductData.variant || "Not specified"}
@@ -1782,19 +1684,14 @@ const Purchases = () => {
                           <label className="mb-2 block text-xs font-semibold text-[#321047]">
                             Quantity ({selectedProductData?.unit || "units"})
                           </label>
-
                           <input
                             type="number"
                             min="0.01"
                             step={
-                              selectedProductData?.unit === "pieces"
-                                ? "1"
-                                : "any"
+                              selectedProductData?.unit === "pieces" ? "1" : "any"
                             }
                             value={itemQuantity}
-                            onChange={(e) =>
-                              setItemQuantity(e.target.value)
-                            }
+                            onChange={(e) => setItemQuantity(e.target.value)}
                             className="w-full rounded-xl border border-purple-100 bg-white px-3 py-3 text-sm outline-none focus:border-[#7135A0]"
                           />
                         </div>
@@ -1803,15 +1700,12 @@ const Purchases = () => {
                           <label className="mb-2 block text-xs font-semibold text-[#321047]">
                             Buying Price / Unit (KSh)
                           </label>
-
                           <input
                             type="number"
                             min="0"
                             step="0.01"
                             value={itemCost}
-                            onChange={(e) =>
-                              setItemCost(e.target.value)
-                            }
+                            onChange={(e) => setItemCost(e.target.value)}
                             className="w-full rounded-xl border border-purple-100 bg-white px-3 py-3 text-sm outline-none focus:border-[#7135A0]"
                           />
                         </div>
@@ -1833,10 +1727,8 @@ const Purchases = () => {
                   {/* NEW PRODUCT */}
                   {productMode === "new" && (
                     <div className="space-y-4 rounded-xl border border-purple-100 bg-[#FAF7FC] p-4">
-
                       <div className="flex items-start gap-2 rounded-lg bg-purple-100/60 p-3 text-xs leading-5 text-[#4A1E65]">
                         <PackagePlus size={18} className="mt-0.5 shrink-0" />
-
                         <p>
                           Register the product below. Pack size describes
                           one individual container or pack. Quantity is
@@ -1845,12 +1737,10 @@ const Purchases = () => {
                       </div>
 
                       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-
                         <div>
                           <label className="mb-2 block text-xs font-semibold text-[#321047]">
                             Company / Brand Name *
                           </label>
-
                           <input
                             value={newProduct.companyName}
                             onChange={(e) =>
@@ -1868,7 +1758,6 @@ const Purchases = () => {
                           <label className="mb-2 block text-xs font-semibold text-[#321047]">
                             Product Name *
                           </label>
-
                           <input
                             value={newProduct.name}
                             onChange={(e) =>
@@ -1886,7 +1775,6 @@ const Purchases = () => {
                           <label className="mb-2 block text-xs font-semibold text-[#321047]">
                             Product Code / SKU
                           </label>
-
                           <input
                             value={newProduct.sku}
                             onChange={(e) =>
@@ -1904,7 +1792,6 @@ const Purchases = () => {
                           <label className="mb-2 block text-xs font-semibold text-[#321047]">
                             Category *
                           </label>
-
                           <input
                             value={newProduct.category}
                             onChange={(e) =>
@@ -1922,7 +1809,6 @@ const Purchases = () => {
                           <label className="mb-2 block text-xs font-semibold text-[#321047]">
                             Supplier
                           </label>
-
                           <input
                             value={form.supplier}
                             readOnly
@@ -1935,7 +1821,6 @@ const Purchases = () => {
                           <label className="mb-2 block text-xs font-semibold text-[#321047]">
                             Stock Measurement Unit *
                           </label>
-
                           <select
                             value={newProduct.unit}
                             onChange={(e) =>
@@ -1947,7 +1832,6 @@ const Purchases = () => {
                             className="w-full rounded-xl border border-purple-100 bg-white px-3 py-3 text-sm outline-none focus:border-[#7135A0]"
                           >
                             <option value="pieces">Pieces</option>
-                           
                           </select>
                         </div>
 
@@ -1962,7 +1846,6 @@ const Purchases = () => {
                               <label className="mb-2 block text-xs font-semibold text-gray-600">
                                 Size per piece
                               </label>
-
                               <input
                                 type="number"
                                 min="0"
@@ -1983,7 +1866,6 @@ const Purchases = () => {
                               <label className="mb-2 block text-xs font-semibold text-gray-600">
                                 Pack measurement
                               </label>
-
                               <select
                                 value={newProduct.packUnit}
                                 onChange={(e) =>
@@ -2007,12 +1889,11 @@ const Purchases = () => {
                           </p>
                         </div>
 
-                        {/* COLOUR / VARIANT */}
+                        {/* VARIANT */}
                         <div className="sm:col-span-2">
                           <label className="mb-2 block text-xs font-semibold text-[#321047]">
                             Colour / Variant (Optional)
                           </label>
-
                           <input
                             value={newProduct.variant}
                             onChange={(e) =>
@@ -2024,7 +1905,6 @@ const Purchases = () => {
                             placeholder="e.g. 99J, 1B, 27, Black"
                             className="w-full rounded-xl border border-purple-100 bg-white px-3 py-3 text-sm outline-none focus:border-[#7135A0]"
                           />
-
                           <p className="mt-1 text-xs text-gray-400">
                             Useful for braid colours, shades, sizes and other product variations.
                           </p>
@@ -2034,7 +1914,6 @@ const Purchases = () => {
                           <label className="mb-2 block text-xs font-semibold text-[#321047]">
                             Buying Price / Piece (KSh) *
                           </label>
-
                           <input
                             type="number"
                             min="0"
@@ -2042,12 +1921,10 @@ const Purchases = () => {
                             value={newProduct.buyingPrice}
                             onChange={(e) => {
                               const buyingPrice = e.target.value;
-
                               setNewProduct((previous) => ({
                                 ...previous,
                                 buyingPrice,
                               }));
-
                               setItemCost(buyingPrice);
                             }}
                             placeholder="0.00"
@@ -2059,7 +1936,6 @@ const Purchases = () => {
                           <label className="mb-2 block text-xs font-semibold text-[#321047]">
                             Selling Price / Piece (KSh) *
                           </label>
-
                           <input
                             type="number"
                             min="0"
@@ -2080,19 +1956,12 @@ const Purchases = () => {
                           <label className="mb-2 block text-xs font-semibold text-[#321047]">
                             Quantity Being Ordered *
                           </label>
-
                           <input
                             type="number"
                             min="0.01"
-                            step={
-                              newProduct.unit === "pieces"
-                                ? "1"
-                                : "any"
-                            }
+                            step={newProduct.unit === "pieces" ? "1" : "any"}
                             value={itemQuantity}
-                            onChange={(e) =>
-                              setItemQuantity(e.target.value)
-                            }
+                            onChange={(e) => setItemQuantity(e.target.value)}
                             placeholder="e.g. 3"
                             className="w-full rounded-xl border border-purple-100 bg-white px-3 py-3 text-sm outline-none focus:border-[#7135A0]"
                           />
@@ -2102,7 +1971,6 @@ const Purchases = () => {
                           <label className="mb-2 block text-xs font-semibold text-[#321047]">
                             Reorder Level
                           </label>
-
                           <input
                             type="number"
                             min="0"
@@ -2122,7 +1990,6 @@ const Purchases = () => {
                           <label className="mb-2 block text-xs font-semibold text-[#321047]">
                             Product Image URL (Optional)
                           </label>
-
                           <input
                             type="url"
                             value={newProduct.imageUrl}
@@ -2144,7 +2011,6 @@ const Purchases = () => {
                             <span className="text-gray-500">
                               Expected profit per piece:{" "}
                             </span>
-
                             <strong className="text-green-700">
                               {money(
                                 Number(newProduct.sellingPrice) -
@@ -2223,9 +2089,7 @@ const Purchases = () => {
                           <button
                             type="button"
                             onClick={() =>
-                              removeCartItem(
-                                item.temporaryId || item.productId
-                              )
+                              removeCartItem(item.temporaryId || item.productId)
                             }
                             className="rounded-lg p-2 text-red-500 hover:bg-red-50"
                             title="Remove item"
@@ -2241,7 +2105,6 @@ const Purchases = () => {
                     <span className="text-sm font-semibold text-[#321047]">
                       Purchase Total
                     </span>
-
                     <span className="text-lg font-bold text-[#7135A0]">
                       {money(purchaseTotal)}
                     </span>
@@ -2297,13 +2160,11 @@ const Purchases = () => {
       {selectedPurchase && (
         <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/50 p-3">
           <div className="my-auto w-full max-w-xl overflow-hidden rounded-2xl bg-white shadow-2xl">
-
             <div className="flex items-center justify-between border-b border-gray-100 p-4">
               <div>
                 <h2 className="font-bold text-[#321047]">
                   Purchase Details
                 </h2>
-
                 <p className="mt-1 text-xs text-gray-500">
                   {selectedPurchase.purchaseNumber}
                 </p>
@@ -2321,40 +2182,28 @@ const Purchases = () => {
             <div className="space-y-4 p-4">
               <div className="grid grid-cols-2 gap-3 text-sm">
                 <div>
-                  <p className="text-xs text-gray-400">
-                    Supplier
-                  </p>
-
+                  <p className="text-xs text-gray-400">Supplier</p>
                   <p className="mt-1 font-semibold text-[#321047]">
                     {selectedPurchase.supplier}
                   </p>
                 </div>
 
                 <div>
-                  <p className="text-xs text-gray-400">
-                    Purchase Date
-                  </p>
-
+                  <p className="text-xs text-gray-400">Purchase Date</p>
                   <p className="mt-1 font-semibold text-[#321047]">
                     {formatDate(selectedPurchase.orderDate)}
                   </p>
                 </div>
 
                 <div>
-                  <p className="text-xs text-gray-400">
-                    Invoice Reference
-                  </p>
-
+                  <p className="text-xs text-gray-400">Invoice Reference</p>
                   <p className="mt-1 font-semibold text-[#321047]">
                     {selectedPurchase.invoiceNumber || "—"}
                   </p>
                 </div>
 
                 <div>
-                  <p className="text-xs text-gray-400">
-                    Status
-                  </p>
-
+                  <p className="text-xs text-gray-400">Status</p>
                   <p className="mt-1">
                     <span
                       className={`rounded-full px-3 py-1 text-xs font-semibold ${statusStyle(selectedPurchase.status)}`}
@@ -2372,48 +2221,45 @@ const Purchases = () => {
                 </div>
 
                 <div className="divide-y divide-gray-100">
-                  {(selectedPurchase.items || []).map(
-                    (item, index) => (
-                      <div
-                        key={`${item.productId}-${index}`}
-                        className="flex items-center justify-between gap-3 p-3"
-                      >
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-semibold text-[#321047]">
-                            {item.productName || item.name || "Unnamed Product"}
-                          </p>
-
-                          <p className="mt-1 text-xs text-gray-500">
-                            {item.quantity} {item.unit || "pieces"} ×{" "}
-                            {money(item.unitCost)}
-                          </p>
-
-                          {productDescription(item) && (
-                            <p className="mt-1 text-xs font-medium text-[#7135A0]">
-                              {productDescription(item)}
-                            </p>
-                          )}
-
-                          {item.sku && (
-                            <p className="mt-1 text-xs text-gray-400">
-                              SKU: {item.sku}
-                            </p>
-                          )}
-                        </div>
-
-                        <p className="shrink-0 text-sm font-semibold text-[#321047]">
-                          {money(item.lineTotal)}
+                  {(selectedPurchase.items || []).map((item, index) => (
+                    <div
+                      key={`${item.productId}-${index}`}
+                      className="flex items-center justify-between gap-3 p-3"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-[#321047]">
+                          {item.productName || item.name || "Unnamed Product"}
                         </p>
+
+                        <p className="mt-1 text-xs text-gray-500">
+                          {item.quantity} {item.unit || "pieces"} ×{" "}
+                          {money(item.unitCost)}
+                        </p>
+
+                        {productDescription(item) && (
+                          <p className="mt-1 text-xs font-medium text-[#7135A0]">
+                            {productDescription(item)}
+                          </p>
+                        )}
+
+                        {item.sku && (
+                          <p className="mt-1 text-xs text-gray-400">
+                            SKU: {item.sku}
+                          </p>
+                        )}
                       </div>
-                    )
-                  )}
+
+                      <p className="shrink-0 text-sm font-semibold text-[#321047]">
+                        {money(item.lineTotal)}
+                      </p>
+                    </div>
+                  ))}
                 </div>
 
                 <div className="flex items-center justify-between border-t border-purple-100 bg-purple-50/50 p-3">
                   <span className="text-sm font-semibold text-[#321047]">
                     Total
                   </span>
-
                   <span className="font-bold text-[#7135A0]">
                     {money(selectedPurchase.total)}
                   </span>
@@ -2425,7 +2271,6 @@ const Purchases = () => {
                   <p className="text-xs font-semibold text-gray-500">
                     Notes
                   </p>
-
                   <p className="mt-1 text-sm text-gray-700">
                     {selectedPurchase.notes}
                   </p>
@@ -2453,9 +2298,7 @@ const Purchases = () => {
                 <>
                   <button
                     type="button"
-                    onClick={() =>
-                      startEditPurchase(selectedPurchase)
-                    }
+                    onClick={() => startEditPurchase(selectedPurchase)}
                     className="flex items-center gap-2 rounded-xl border border-purple-100 px-4 py-2 text-sm font-semibold text-[#7135A0] hover:bg-purple-50"
                   >
                     <Pencil size={16} />
@@ -2464,9 +2307,7 @@ const Purchases = () => {
 
                   <button
                     type="button"
-                    onClick={() =>
-                      deletePurchase(selectedPurchase)
-                    }
+                    onClick={() => deletePurchase(selectedPurchase)}
                     className="flex items-center gap-2 rounded-xl border border-red-100 px-4 py-2 text-sm font-semibold text-red-600 hover:bg-red-50"
                   >
                     <Trash2 size={16} />
@@ -2475,12 +2316,8 @@ const Purchases = () => {
 
                   <button
                     type="button"
-                    onClick={() =>
-                      receivePurchase(selectedPurchase)
-                    }
-                    disabled={
-                      receivingId === selectedPurchase.id
-                    }
+                    onClick={() => receivePurchase(selectedPurchase)}
+                    disabled={receivingId === selectedPurchase.id}
                     className="flex items-center gap-2 rounded-xl bg-green-600 px-4 py-2 text-sm font-semibold text-white hover:bg-green-700 disabled:opacity-50"
                   >
                     {receivingId === selectedPurchase.id ? (
@@ -2488,7 +2325,6 @@ const Purchases = () => {
                     ) : (
                       <Truck size={16} />
                     )}
-
                     Receive Stock
                   </button>
                 </>
