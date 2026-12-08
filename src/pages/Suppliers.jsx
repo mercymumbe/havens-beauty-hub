@@ -34,6 +34,8 @@ import {
   UserRound,
 } from "lucide-react";
 
+const BUSINESS_ID = "havens-beauty-hub";
+
 const emptyForm = {
   name: "",
   contactPerson: "",
@@ -44,7 +46,7 @@ const emptyForm = {
 };
 
 function Suppliers() {
-  const managerId = auth.currentUser?.uid;
+  const userId = auth.currentUser?.uid;
 
   const [suppliers, setSuppliers] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -60,9 +62,9 @@ function Suppliers() {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
-  // Listen to suppliers belonging to the signed-in manager.
+  // Listen to suppliers belonging to the business.
   useEffect(() => {
-    if (!managerId) {
+    if (!userId) {
       setLoading(false);
       setError("Please sign in again to access suppliers.");
       return;
@@ -70,7 +72,7 @@ function Suppliers() {
 
     const suppliersQuery = query(
       collection(db, "suppliers"),
-      where("managerId", "==", managerId)
+      where("businessId", "==", BUSINESS_ID)
     );
 
     const unsubscribe = onSnapshot(
@@ -87,6 +89,7 @@ function Suppliers() {
 
         setSuppliers(records);
         setLoading(false);
+        setError("");
       },
       (err) => {
         console.error("Suppliers loading error:", err);
@@ -96,7 +99,7 @@ function Suppliers() {
     );
 
     return () => unsubscribe();
-  }, [managerId]);
+  }, [userId]);
 
   const filteredSuppliers = useMemo(() => {
     const searchText = search.toLowerCase().trim();
@@ -136,8 +139,8 @@ function Suppliers() {
   };
 
   const startEdit = (supplier) => {
-    if (!managerId || supplier.managerId !== managerId) {
-      setError("You do not have permission to edit this supplier.");
+    if (!userId) {
+      setError("Please sign in again.");
       return;
     }
 
@@ -161,7 +164,7 @@ function Suppliers() {
   const handleSubmit = async (event) => {
     event.preventDefault();
 
-    if (!managerId) {
+    if (!userId) {
       setError("Please sign in again.");
       return;
     }
@@ -188,14 +191,11 @@ function Suppliers() {
         email: form.email.trim().toLowerCase(),
         address: form.address.trim(),
         notes: form.notes.trim(),
+        businessId: BUSINESS_ID,
         updatedAt: serverTimestamp(),
       };
 
       if (editingSupplier) {
-        if (editingSupplier.managerId !== managerId) {
-          throw new Error("You do not have permission to edit this supplier.");
-        }
-
         await updateDoc(
           doc(db, "suppliers", editingSupplier.id),
           supplierData
@@ -205,9 +205,9 @@ function Suppliers() {
       } else {
         await addDoc(collection(db, "suppliers"), {
           ...supplierData,
-          managerId,
           createdAt: serverTimestamp(),
-          createdBy: auth.currentUser?.email || managerId,
+          createdBy: auth.currentUser?.email || userId,
+          createdByUid: userId,
         });
 
         setSuccess("Supplier registered successfully.");
@@ -223,8 +223,8 @@ function Suppliers() {
   };
 
   const deleteSupplier = async (supplier) => {
-    if (!managerId || supplier.managerId !== managerId) {
-      setError("You do not have permission to delete this supplier.");
+    if (!userId) {
+      setError("Please sign in again.");
       return;
     }
 
@@ -258,13 +258,12 @@ function Suppliers() {
       <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div>
           <p className="mb-1 text-sm font-medium text-[#8B65A5]">
-            Managers Workspace
+            Business Workspace
           </p>
 
           <h1 className="text-2xl font-bold text-[#321047] sm:text-3xl">
             Suppliers
           </h1>
-
         </div>
 
         <button
@@ -626,6 +625,7 @@ function Suppliers() {
                     value={form.notes}
                     onChange={(e) =>
                       setForm((previous) => ({
+                        ...previous,
                         ...previous,
                         notes: e.target.value,
                       }))
