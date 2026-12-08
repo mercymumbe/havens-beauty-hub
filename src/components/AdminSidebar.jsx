@@ -1,123 +1,119 @@
-;
+
 import { NavLink, useNavigate } from "react-router-dom";
+import { signOut } from "firebase/auth";
+import { auth } from "../firebase";
+
 import {
+  Sparkles,
   LayoutDashboard,
   Package,
-  ArrowLeftRight,
+  ClipboardList,
   ShoppingCart,
   CalendarDays,
-  TrendingUp,
+  ChartNoAxesCombined,
   ShoppingBag,
   Truck,
-  FileText,
-  Settings,
+  FileBarChart,
   Users,
-  UserCircle,
-  LogOut,
-  Store,
-  X,
+  Settings,
+  UserRound,
 } from "lucide-react";
 
-import { logout } from "../firebase";
+const menuItems = [
+  {
+    name: "Dashboard",
+    path: "/admin/dashboard",
+    icon: LayoutDashboard,
+  },
+  {
+    name: "Suppliers",
+    path: "/admin/suppliers",
+    icon: Truck,
+  },
+  {
+    name: "Purchases",
+    path: "/admin/purchases",
+    icon: ShoppingBag,
+  },
+  {
+    name: "Products",
+    path: "/admin/products",
+    icon: Package,
+  },
+  {
+    name: "Stock Movements",
+    path: "/admin/stock-movements",
+    icon: ClipboardList,
+  },
+  {
+    name: "Sales",
+    path: "/admin/sales",
+    icon: ShoppingCart,
+  },
+  {
+    name: "Daily Sales",
+    path: "/admin/daily-sales",
+    icon: CalendarDays,
+  },
+  {
+    name: "Profit Analysis",
+    path: "/admin/profit-analysis",
+    icon: ChartNoAxesCombined,
+  },
+  {
+    name: "Reports",
+    path: "/admin/reports",
+    icon: FileBarChart,
+  },
+  {
+    name: "Staff Management",
+    path: "/admin/staff-management",
+    icon: Users,
+  },
+  {
+    name: "Settings",
+    path: "/admin/settings",
+    icon: Settings,
+  },
+  {
+    name: "Profile",
+    path: "/admin/profile",
+    icon: UserRound,
+  },
+];
 
-function AdminSidebar() {
+function AdminSidebar({ currentUser, onNavigate }) {
   const navigate = useNavigate();
+
+  const adminName =
+    currentUser?.fullName ||
+    currentUser?.name ||
+    currentUser?.displayName ||
+    "Administrator";
 
   const handleLogout = async () => {
     try {
-      await logout();
-      navigate("/login");
+      await signOut(auth);
+      navigate("/login", { replace: true });
     } catch (error) {
       console.error("Logout failed:", error);
-      alert("Unable to log out. Please try again.");
     }
   };
 
-  const menuItems = [
-    {
-      name: "Dashboard",
-      path: "/admin/dashboard",
-      icon: LayoutDashboard,
-    },
-    {
-      name: "Products",
-      path: "/admin/products",
-      icon: Package,
-    },
-    {
-      name: "Stock Movements",
-      path: "/admin/stock-movements",
-      icon: ArrowLeftRight,
-    },
-    {
-      name: "Sales",
-      path: "/admin/sales",
-      icon: ShoppingCart,
-    },
-    {
-      name: "Daily Sales",
-      path: "/admin/daily-sales",
-      icon: CalendarDays,
-    },
-    {
-      name: "Profit Analysis",
-      path: "/admin/profit-analysis",
-      icon: TrendingUp,
-    },
-    {
-      name: "Purchases",
-      path: "/admin/purchases",
-      icon: ShoppingBag,
-    },
-    {
-      name: "Suppliers",
-      path: "/admin/suppliers",
-      icon: Truck,
-    },
-    {
-      name: "Reports",
-      path: "/admin/reports",
-      icon: FileText,
-    },
-    {
-      name: "Staff Management",
-      path: "/admin/staff",
-      icon: Users,
-    },
-    {
-      name: "Settings",
-      path: "/admin/settings",
-      icon: Settings,
-    },
-    {
-      name: "My Profile",
-      path: "/admin/profile",
-      icon: UserCircle,
-    },
-  ];
-
   return (
-    <aside className="hidden md:flex flex-col w-64 min-h-screen bg-white border-r border-gray-200 shrink-0">
-      {/* Brand */}
-      <div className="flex items-center gap-3 px-6 py-6 border-b border-gray-100">
-        <div className="flex items-center justify-center w-11 h-11 rounded-xl bg-purple-100 text-purple-700">
-          <Store size={23} />
-        </div>
+    <aside className="flex h-full w-[245px] shrink-0 flex-col bg-[#321047] text-white">
 
-        <div>
-          <h2 className="font-bold text-gray-900 text-lg">
-            Havens Beauty Hub
-          </h2>
-          <p className="text-xs text-gray-500">Admin Panel</p>
-        </div>
+      {/* Branding */}
+      <div className="flex h-[65px] shrink-0 items-center gap-2 border-b border-white/10 px-5">
+        <Sparkles className="h-6 w-6 text-[#E9C46A]" />
+
+        <span className="text-sm font-bold">
+          Havens Beauty Hub
+        </span>
       </div>
 
       {/* Navigation */}
-      <nav className="flex-1 px-4 py-5 space-y-1 overflow-y-auto">
-        <p className="px-3 mb-3 text-xs font-semibold tracking-wider text-gray-400 uppercase">
-          Main Menu
-        </p>
-
+      <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-5">
         {menuItems.map((item) => {
           const Icon = item.icon;
 
@@ -125,31 +121,50 @@ function AdminSidebar() {
             <NavLink
               key={item.path}
               to={item.path}
+              end={item.path === "/admin/dashboard"}
+              onClick={onNavigate}
               className={({ isActive }) =>
-                `flex items-center gap-3 px-3 py-3 rounded-lg text-sm font-medium transition-colors ${
+                `flex items-center gap-3 rounded-lg px-3 py-2.5 text-[13px] transition-colors ${
                   isActive
-                    ? "bg-purple-100 text-purple-700"
-                    : "text-gray-600 hover:bg-gray-50 hover:text-purple-700"
+                    ? "bg-[#7135A0] font-semibold text-white"
+                    : "text-purple-200 hover:bg-white/10 hover:text-white"
                 }`
               }
             >
-              <Icon size={19} />
+              <Icon size={17} />
               <span>{item.name}</span>
             </NavLink>
           );
         })}
       </nav>
 
-      {/* Logout */}
-      <div className="p-4 border-t border-gray-100">
+      {/* Admin Profile */}
+      <div className="shrink-0 border-t border-white/10 p-4">
+        <div className="mb-3 flex items-center gap-3">
+
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#E9C46A] text-sm font-bold text-[#321047]">
+            {adminName.charAt(0).toUpperCase()}
+          </div>
+
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-semibold">
+              {adminName}
+            </p>
+
+            <p className="text-xs text-purple-300">
+              Administrator
+            </p>
+          </div>
+        </div>
+
         <button
           onClick={handleLogout}
-          className="flex items-center w-full gap-3 px-3 py-3 text-sm font-medium text-red-600 rounded-lg hover:bg-red-50 transition-colors"
+          className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm text-purple-200 transition hover:bg-white/10 hover:text-white"
         >
-          <LogOut size={19} />
-          <span>Logout</span>
+          Log Out
         </button>
       </div>
+
     </aside>
   );
 }

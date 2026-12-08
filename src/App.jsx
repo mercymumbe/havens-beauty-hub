@@ -1,4 +1,3 @@
-
 import { useEffect, useState } from "react";
 
 import {
@@ -12,11 +11,7 @@ import {
 import { onAuthStateChanged, signOut } from "firebase/auth";
 import { doc, getDoc } from "firebase/firestore";
 
-import {
-  auth,
-  db,
-  BUSINESS_ID,
-} from "./firebase";
+import { auth, db, BUSINESS_ID } from "./firebase";
 
 // ==========================================
 // LAYOUTS
@@ -59,94 +54,66 @@ import StaffManagement from "./pages/StaffManagement";
 // STAFF DASHBOARD
 // ==========================================
 
-const StaffDashboard = () => {
-  return (
-    <main className="min-h-screen bg-[#FAF7FC] p-4 sm:p-6">
-      <h1 className="text-2xl font-bold text-[#32104F]">
-        Staff Dashboard
-      </h1>
-
-      <p className="mt-2 text-gray-500">
-        Welcome to the Havens Beauty Hub staff portal.
-      </p>
-    </main>
-  );
-};
+const StaffDashboard = () => (
+  <main className="min-h-screen bg-[#FAF7FC] p-4 sm:p-6">
+    <h1 className="text-2xl font-bold text-[#32104F]">Staff Dashboard</h1>
+    <p className="mt-2 text-gray-500">
+      Welcome to the Havens Beauty Hub staff portal.
+    </p>
+  </main>
+);
 
 // ==========================================
 // PROFILE PLACEHOLDER
 // ==========================================
 
-const Profile = () => {
-  return (
-    <main className="min-h-screen bg-[#FAF7FC] p-4 sm:p-6">
-      <div className="rounded-2xl bg-white p-6 shadow-sm">
-        <h1 className="text-2xl font-bold text-[#32104F]">
-          My Profile
-        </h1>
-
-        <p className="mt-2 text-gray-500">
-          Your account information will appear here.
-        </p>
-      </div>
-    </main>
-  );
-};
+const Profile = () => (
+  <main className="min-h-screen bg-[#FAF7FC] p-4 sm:p-6">
+    <div className="rounded-2xl bg-white p-6 shadow-sm">
+      <h1 className="text-2xl font-bold text-[#32104F]">My Profile</h1>
+      <p className="mt-2 text-gray-500">
+        Your account information will appear here.
+      </p>
+    </div>
+  </main>
+);
 
 // ==========================================
 // LOADING SCREEN
 // ==========================================
 
-const LoadingScreen = () => {
-  return (
-    <div className="flex min-h-screen items-center justify-center bg-[#FAF7FC] px-4">
-      <div className="text-center">
-        <div className="mx-auto mb-4 h-10 w-10 animate-spin rounded-full border-4 border-purple-200 border-t-[#6D28A8]" />
-
-        <p className="text-sm font-medium text-[#32104F]">
-          Loading your account...
-        </p>
-      </div>
+const LoadingScreen = () => (
+  <div className="flex min-h-screen items-center justify-center bg-[#FAF7FC] px-4">
+    <div className="text-center">
+      <div className="mx-auto mb-4 h-10 w-10 animate-spin rounded-full border-4 border-purple-200 border-t-[#6D28A8]" />
+      <p className="text-sm font-medium text-[#32104F]">
+        Loading your account...
+      </p>
     </div>
-  );
-};
+  </div>
+);
 
 // ==========================================
 // DASHBOARD REDIRECTION
 // ==========================================
 
 const getDashboardPath = (user) => {
-  if (user?.role === "admin") {
-    return "/admin/dashboard";
-  }
-
-  if (user?.role === "manager") {
-    return "/manager/dashboard";
-  }
-
-  if (user?.role === "staff") {
-    return "/staff/dashboard";
-  }
-
+  if (user?.role === "admin") return "/admin/dashboard";
+  if (user?.role === "manager") return "/manager/dashboard";
+  if (user?.role === "staff") return "/staff/dashboard";
   return "/login";
 };
 
 // ==========================================
-// PUBLIC ROUTE PROTECTION
+// PUBLIC ROUTE PROTECTION (login / register)
+// Logged-in users are sent to their own dashboard
 // ==========================================
 
 const PublicRoute = ({ currentUser, loading }) => {
-  if (loading) {
-    return <LoadingScreen />;
-  }
+  if (loading) return <LoadingScreen />;
 
   if (currentUser) {
-    return (
-      <Navigate
-        to={getDashboardPath(currentUser)}
-        replace
-      />
-    );
+    return <Navigate to={getDashboardPath(currentUser)} replace />;
   }
 
   return <Outlet />;
@@ -156,26 +123,13 @@ const PublicRoute = ({ currentUser, loading }) => {
 // ROLE-BASED ROUTE PROTECTION
 // ==========================================
 
-const RoleRoute = ({
-  currentUser,
-  loading,
-  allowedRole,
-}) => {
-  if (loading) {
-    return <LoadingScreen />;
-  }
+const RoleRoute = ({ currentUser, loading, allowedRole }) => {
+  if (loading) return <LoadingScreen />;
 
-  if (!currentUser) {
-    return <Navigate to="/login" replace />;
-  }
+  if (!currentUser) return <Navigate to="/login" replace />;
 
   if (currentUser.role !== allowedRole) {
-    return (
-      <Navigate
-        to={getDashboardPath(currentUser)}
-        replace
-      />
-    );
+    return <Navigate to={getDashboardPath(currentUser)} replace />;
   }
 
   return <Outlet />;
@@ -197,125 +151,90 @@ const App = () => {
   useEffect(() => {
     let isMounted = true;
 
-    const unsubscribe = onAuthStateChanged(
-      auth,
-      async (firebaseUser) => {
-        if (!isMounted) return;
+    const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-        setAuthError("");
+    // During registration the profile is saved just AFTER the account is
+    // created. Firestore first shows a local "pending" copy of that save, so
+    // only trust a profile the SERVER has confirmed (no pending writes).
+    const fetchConfirmedProfile = async (uid) => {
+      for (let attempt = 0; attempt < 10; attempt++) {
+        const snapshot = await getDoc(doc(db, "users", uid));
 
-        // No authenticated user.
-        if (!firebaseUser) {
-          setCurrentUser(null);
-          setLoading(false);
-          return;
+        if (snapshot.exists() && !snapshot.metadata.hasPendingWrites) {
+          return snapshot.data();
         }
 
-        setLoading(true);
+        await wait(500);
 
-        try {
-          let snapshot = null;
+        // Signed out (or switched account) while waiting
+        if (auth.currentUser?.uid !== uid) return null;
+      }
 
-          // Allow Firestore profile creation to finish.
-          // Retry five times with a short delay.
-          for (let attempt = 0; attempt < 5; attempt++) {
-            snapshot = await getDoc(
-              doc(db, "users", firebaseUser.uid)
-            );
+      return null;
+    };
 
-            if (snapshot.exists()) {
-              break;
-            }
+    const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
+      if (!isMounted) return;
 
-            if (attempt < 4) {
-              await new Promise((resolve) =>
-                setTimeout(resolve, 500)
-              );
-            }
-          }
+      setAuthError("");
 
-          // Confirm this is still the current account.
-          if (
-            !isMounted ||
-            auth.currentUser?.uid !== firebaseUser.uid
-          ) {
-            return;
-          }
+      // No authenticated user
+      if (!firebaseUser) {
+        setCurrentUser(null);
+        setLoading(false);
+        return;
+      }
 
-          // Profile still does not exist.
-          if (!snapshot || !snapshot.exists()) {
-            throw new Error(
-              "Account profile not found. Please check your registration or contact the administrator."
-            );
-          }
+      // NOTE: loading is NOT set to true here. Doing so would unmount the
+      // Login/Register page and hide any error it needs to show.
 
-          const profile = snapshot.data();
+      try {
+        const profile = await fetchConfirmedProfile(firebaseUser.uid);
 
-          // Validate user role.
-          const validRole = [
-            "admin",
-            "manager",
-            "staff",
-          ].includes(profile.role);
+        // A newer auth change (e.g. sign-out) has taken over
+        if (!isMounted || auth.currentUser?.uid !== firebaseUser.uid) return;
 
-          // Validate account status.
-          const accountActive =
-            profile.active === true &&
-            profile.status === "active";
-
-          // Validate business.
-          const correctBusiness =
-            profile.businessId === BUSINESS_ID;
-
-          if (
-            !validRole ||
-            !accountActive ||
-            !correctBusiness
-          ) {
-            throw new Error(
-              "Your account is inactive or its permissions are invalid. Please contact your administrator."
-            );
-          }
-
-          // Save authenticated user.
-          setCurrentUser({
-            ...profile,
-            id: firebaseUser.uid,
-            uid: firebaseUser.uid,
-            email: firebaseUser.email,
-          });
-
-          setAuthError("");
-          setLoading(false);
-
-        } catch (error) {
-          console.error(
-            "Authentication verification error:",
-            error
+        if (!profile) {
+          throw new Error(
+            "Account profile not found. Please check your registration or contact the administrator."
           );
+        }
 
-          if (
-            !isMounted ||
-            auth.currentUser?.uid !== firebaseUser.uid
-          ) {
-            return;
-          }
+        const validRole = ["admin", "manager", "staff"].includes(profile.role);
+        const accountActive =
+          profile.active === true && profile.status === "active";
+        const correctBusiness = profile.businessId === BUSINESS_ID;
 
-          await signOut(auth).catch(() => {});
+        if (!validRole || !accountActive || !correctBusiness) {
+          throw new Error(
+            "Your account is inactive or its permissions are invalid. Please contact your administrator."
+          );
+        }
 
-          if (isMounted) {
-            setCurrentUser(null);
+        setCurrentUser({
+          ...profile,
+          id: firebaseUser.uid,
+          uid: firebaseUser.uid,
+          email: firebaseUser.email,
+        });
 
-            setAuthError(
-              error.message ||
-              "Unable to verify your account. Please try again."
-            );
+        setLoading(false);
+      } catch (error) {
+        console.error("Authentication verification error:", error);
 
-            setLoading(false);
-          }
+        if (!isMounted || auth.currentUser?.uid !== firebaseUser.uid) return;
+
+        await signOut(auth).catch(() => {});
+
+        if (isMounted) {
+          setCurrentUser(null);
+          setAuthError(
+            error.message || "Unable to verify your account. Please try again."
+          );
+          setLoading(false);
         }
       }
-    );
+    });
 
     return () => {
       isMounted = false;
@@ -331,14 +250,11 @@ const App = () => {
     return (
       <main className="flex min-h-screen items-center justify-center bg-[#FAF7FC] px-5">
         <div className="w-full max-w-md rounded-2xl bg-white p-8 text-center shadow-lg">
-
           <h2 className="text-xl font-bold text-[#32104F]">
             Account Verification Failed
           </h2>
 
-          <p className="mt-3 text-sm text-gray-500">
-            {authError}
-          </p>
+          <p className="mt-3 text-sm text-gray-500">{authError}</p>
 
           <button
             onClick={() => window.location.reload()}
@@ -357,7 +273,6 @@ const App = () => {
           >
             Return to Login
           </button>
-
         </div>
       </main>
     );
@@ -375,18 +290,11 @@ const App = () => {
 
         <Route
           path="/"
-          element={
-            loading ? <LoadingScreen /> : <LandingPage />
-          }
+          element={loading ? <LoadingScreen /> : <LandingPage />}
         />
 
         <Route
-          element={
-            <PublicRoute
-              currentUser={currentUser}
-              loading={loading}
-            />
-          }
+          element={<PublicRoute currentUser={currentUser} loading={loading} />}
         >
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
@@ -472,10 +380,7 @@ const App = () => {
             loading ? (
               <LoadingScreen />
             ) : currentUser ? (
-              <Navigate
-                to={getDashboardPath(currentUser)}
-                replace
-              />
+              <Navigate to={getDashboardPath(currentUser)} replace />
             ) : (
               <Navigate to="/login" replace />
             )
@@ -484,27 +389,13 @@ const App = () => {
 
         {/* ROLE ROOT REDIRECTION */}
 
-        <Route
-          path="/admin"
-          element={<Navigate to="/admin/dashboard" replace />}
-        />
-
-        <Route
-          path="/manager"
-          element={<Navigate to="/manager/dashboard" replace />}
-        />
-
-        <Route
-          path="/staff"
-          element={<Navigate to="/staff/dashboard" replace />}
-        />
+        <Route path="/admin" element={<Navigate to="/admin/dashboard" replace />} />
+        <Route path="/manager" element={<Navigate to="/manager/dashboard" replace />} />
+        <Route path="/staff" element={<Navigate to="/staff/dashboard" replace />} />
 
         {/* UNKNOWN ROUTES */}
 
-        <Route
-          path="*"
-          element={<Navigate to="/" replace />}
-        />
+        <Route path="*" element={<Navigate to="/" replace />} />
 
       </Routes>
     </BrowserRouter>
