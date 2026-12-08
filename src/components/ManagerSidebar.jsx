@@ -4,18 +4,13 @@ import { signOut } from "firebase/auth";
 import { auth } from "../firebase";
 
 import {
-  Sparkles,
   LayoutDashboard,
   Package,
   ClipboardList,
   ShoppingCart,
-  CalendarDays,
   ChartNoAxesCombined,
   ShoppingBag,
   Truck,
-  FileBarChart,
-  Users,
-  UserCheck,
   Settings,
   UserRound,
   
@@ -43,43 +38,22 @@ const menuItems = [
     icon: Package,
   },
   {
-    name: "Stock Movements",
-    path: "/manager/stock-movements",
-    icon: ClipboardList,
-  },
-  {
     name: "Sales",
     path: "/manager/sales",
     icon: ShoppingCart,
   },
   {
-    name: "Daily Sales",
-    path: "/manager/daily-sales",
-    icon: CalendarDays,
+    name: "Stock Movements",
+    path: "/manager/stock-movements",
+    icon: ClipboardList,
   },
+  
   {
     name: "Profit Analysis",
     path: "/manager/profit-analysis",
     icon: ChartNoAxesCombined,
   },
  
-  
-  {
-    name: "Reports",
-    path: "/manager/reports",
-    icon: FileBarChart,
-  },
-  {
-    name: "Staff Management",
-    path: "/manager/staff-management",
-    icon: Users,
-  },
- 
-  {
-    name: "Settings",
-    path: "/manager/settings",
-    icon: Settings,
-  },
   {
     name: "Profile",
     path: "/manager/profile",
@@ -110,7 +84,7 @@ function ManagerSidebar({ currentUser, onNavigate }) {
 
       {/* Branding */}
       <div className="flex h-[65px] shrink-0 items-center gap-2 border-b border-white/10 px-5">
-        <Sparkles className="h-6 w-6 text-[#E9C46A]" />
+    
 
         <span className="text-sm font-bold">
           Havens Beauty Hub
