@@ -12,8 +12,6 @@ import {
   ArrowRight,
   Eye,
   EyeOff,
-  Briefcase,
-  Users,
 } from "lucide-react";
 
 // ==========================================
@@ -82,13 +80,11 @@ function Register() {
     const password = form.password;
     const role = form.role;
 
-    // Validate required fields
     if (!name || !email || !password) {
       setError("Please fill in all required fields.");
       return;
     }
 
-    // Only Manager and Staff can register publicly
     if (!["manager", "staff"].includes(role)) {
       setError("Invalid registration role.");
       return;
@@ -107,7 +103,6 @@ function Register() {
     try {
       setLoading(true);
 
-      // Register through Firebase helper
       const registeredRole = await registerUser({
         name,
         email,
@@ -116,7 +111,7 @@ function Register() {
         role,
       });
 
-      // Redirect according to the assigned role
+      // Redirect according to registered role.
       if (registeredRole === "manager") {
         navigate("/manager/dashboard", {
           replace: true,
@@ -128,6 +123,7 @@ function Register() {
       } else {
         throw new Error("Unexpected account role returned.");
       }
+
     } catch (err) {
       console.error("Registration error:", err);
 
@@ -142,6 +138,7 @@ function Register() {
           "Registration failed. Please try again."
         );
       }
+
     } finally {
       setLoading(false);
     }
@@ -238,22 +235,15 @@ function Register() {
               Select Account Role
             </label>
 
-            <div className="relative">
-              <select
-                value={form.role}
-                onChange={set("role")}
-                required
-                className="w-full appearance-none rounded-lg border border-purple-100 bg-white px-4 py-3 text-sm text-gray-700 outline-none transition focus:border-[#6D28A8]"
-              >
-                <option value="staff">
-                  Staff
-                </option>
-
-                <option value="manager">
-                  Manager
-                </option>
-              </select>
-            </div>
+            <select
+              value={form.role}
+              onChange={set("role")}
+              required
+              className="w-full appearance-none rounded-lg border border-purple-100 bg-white px-4 py-3 text-sm text-gray-700 outline-none transition focus:border-[#6D28A8]"
+            >
+              <option value="staff">Staff</option>
+              <option value="manager">Manager</option>
+            </select>
 
             <p className="mt-2 text-xs text-gray-500">
               {form.role === "manager"
@@ -277,9 +267,7 @@ function Register() {
 
             <button
               type="button"
-              onClick={() =>
-                setShowPassword((prev) => !prev)
-              }
+              onClick={() => setShowPassword((prev) => !prev)}
               className="shrink-0 text-gray-400 hover:text-[#6D28A8]"
               aria-label={
                 showPassword ? "Hide password" : "Show password"
@@ -317,10 +305,7 @@ function Register() {
             ) : (
               <>
                 Create Account
-                <ArrowRight
-                  className="ml-2 inline"
-                  size={18}
-                />
+                <ArrowRight className="ml-2 inline" size={18} />
               </>
             )}
           </button>

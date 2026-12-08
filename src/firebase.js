@@ -19,12 +19,8 @@ import {
   runTransaction,
   serverTimestamp,
   increment,
+  setDoc,
 } from "firebase/firestore";
-
-import {
-  getFunctions,
-  httpsCallable,
-} from "firebase/functions";
 
 
 /* =====================================================
@@ -41,13 +37,14 @@ const app = initializeApp({
 });
 
 export const auth = getAuth(app);
-
 export const db = getFirestore(app);
 
-export const functions = getFunctions(
-  app,
-  "us-central1"
-);
+
+/* =====================================================
+   BUSINESS CONFIGURATION
+===================================================== */
+
+export const BUSINESS_ID = "havens-beauty-hub";
 
 
 /* =====================================================
@@ -99,12 +96,26 @@ export const authMessage = (e) => ({
     "Network connection failed. Please try again.",
 
   "permission-denied":
-    "You don't have permission to do that.",
-
-  "functions/permission-denied":
-    "You are not permitted to perform this action.",
+    "You don't have permission to access this information.",
 
 }[e.code] || e.message || "Something went wrong.");
+
+
+/* =====================================================
+   USER ROLE VALIDATION
+===================================================== */
+
+const validRoles = ["admin", "manager", "staff"];
+
+const validateActiveProfile = (profile) => {
+  return (
+    profile &&
+    profile.active === true &&
+    profile.status === "active" &&
+    validRoles.includes(profile.role) &&
+    profile.businessId === BUSINESS_ID
+  );
+};
 
 
 /* =====================================================
@@ -117,28 +128,16 @@ export const authMessage = (e) => ({
   - Manager
   - Staff
 
-  ADMIN:
+  Admin cannot register publicly.
 
-  - Cannot register publicly.
-  - Must be provisioned securely.
+  New users receive:
+  - role: manager or staff
+  - status: active
+  - active: true
+  - businessId: havens-beauty-hub
 
-  The Cloud Function must:
-  1. Validate the selected role.
-  2. Use the authenticated user's UID.
-  3. Assign the correct business ID.
-  4. Set Firebase custom claims.
-  5. Create the Firestore user profile.
-  6. Set active: true.
-
-  The Cloud Function must never accept an Admin
-  role from public registration.
+  No Cloud Functions or custom claims are used.
 */
-
-const registerOpenUserFunction = httpsCallable(
-  functions,
-  "registerOpenUser"
-);
-
 
 export async function registerUser({
   name,
@@ -157,16 +156,12 @@ export async function registerUser({
 
   // Validate name.
   if (!name || name.trim().length < 2) {
-    throw new Error(
-      "Please enter your full name."
-    );
+    throw new Error("Please enter your full name.");
   }
 
   // Validate email.
   if (!email || !email.trim()) {
-    throw new Error(
-      "Please enter your email address."
-    );
+    throw new Error("Please enter your email address.");
   }
 
   // Validate password.
@@ -180,62 +175,59 @@ export async function registerUser({
 
   try {
 
-    // Create Firebase Authentication account.
+    // STEP 1: Create Firebase Authentication account.
     credential = await createUserWithEmailAndPassword(
       auth,
       email.trim().toLowerCase(),
       password
     );
 
-    // Save user's display name.
+    // STEP 2: Save display name.
     await updateProfile(credential.user, {
       displayName: name.trim(),
     });
 
-    // Call the trusted Cloud Function.
-    const response = await registerOpenUserFunction({
-      name: name.trim(),
-      email: email.trim().toLowerCase(),
-      phone: phone?.trim() || "",
-      role,
-    });
+    // STEP 3: Create Firestore user profile.
+    await setDoc(
+      doc(db, "users", credential.user.uid),
+      {
+        name: name.trim(),
+        email: credential.user.email,
+        phone: phone?.trim() || "",
+        role,
+        status: "active",
+        active: true,
+        businessId: BUSINESS_ID,
+        createdAt: serverTimestamp(),
+      }
+    );
 
-    // Read the role returned by the server.
-    const registeredRole = response.data?.role;
-
-    if (!["manager", "staff"].includes(registeredRole)) {
-      throw new Error(
-        "The server returned an invalid registration role."
-      );
-    }
-
-    if (registeredRole !== role) {
-      throw new Error(
-        "The registered role does not match your selected role."
-      );
-    }
-
-    // Refresh token to receive the server-assigned claims.
-    await credential.user.getIdToken(true);
-
-    // Return role to Register.jsx for dashboard redirection.
-    return registeredRole;
+    // STEP 4: Registration is complete.
+    // The App.jsx authentication listener can now
+    // retrieve the completed profile.
+    return role;
 
   } catch (error) {
 
+    console.error("Registration error:", error);
+
     /*
-      Do not automatically delete the Firebase account here.
+      IMPORTANT:
 
-      A network failure could happen after the Cloud Function
-      has already created the user profile. Deleting the Auth
-      account at that point could leave an inconsistent profile.
+      Do not delete the Firebase Authentication account
+      automatically when profile creation fails.
 
-      Sign out so an incomplete registration cannot access
-      protected pages. The Cloud Function should support safe
-      retries and handle incomplete registrations.
+      Sign out safely and preserve the original error.
+      This prevents automatic deletion from hiding the
+      actual Firestore registration problem.
     */
 
-    await signOut(auth).catch(() => {});
+    if (
+      credential?.user &&
+      auth.currentUser?.uid === credential.user.uid
+    ) {
+      await signOut(auth).catch(() => {});
+    }
 
     throw error;
   }
@@ -248,6 +240,7 @@ export async function registerUser({
 
 export async function loginUser(email, password) {
 
+  // STEP 1: Authenticate with Firebase.
   const { user } = await signInWithEmailAndPassword(
     auth,
     email.trim().toLowerCase(),
@@ -256,48 +249,28 @@ export async function loginUser(email, password) {
 
   try {
 
-    // Get the latest Firebase custom claims.
-    const tokenResult = await user.getIdTokenResult(true);
-
-    // Get Firestore user profile.
+    // STEP 2: Retrieve Firestore profile.
     const snapshot = await getDoc(
       doc(db, "users", user.uid)
     );
 
+    // STEP 3: Confirm profile exists.
     if (!snapshot.exists()) {
       throw new Error(
-        "Account profile not found. Contact your administrator."
+        "Your Firebase account exists, but its user profile is missing. Please contact the administrator."
       );
     }
 
     const profile = snapshot.data();
 
-    // Check whether account is active.
-    if (profile.active !== true) {
+    // STEP 4: Validate account permissions.
+    if (!validateActiveProfile(profile)) {
       throw new Error(
-        "Your account is inactive. Contact your administrator."
+        "Your account is inactive or its permissions are invalid. Please contact the administrator."
       );
     }
 
-    // Validate account role.
-    if (
-      !["admin", "manager", "staff"].includes(profile.role)
-    ) {
-      throw new Error(
-        "Invalid account role. Contact your administrator."
-      );
-    }
-
-    // Verify role and business ID against trusted claims.
-    if (
-      tokenResult.claims.role !== profile.role ||
-      tokenResult.claims.businessId !== profile.businessId
-    ) {
-      throw new Error(
-        "Account permissions could not be verified."
-      );
-    }
-
+    // STEP 5: Return authenticated user.
     return {
       id: user.uid,
       uid: user.uid,
@@ -306,7 +279,10 @@ export async function loginUser(email, password) {
 
   } catch (error) {
 
-    await signOut(auth);
+    console.error("Login profile verification error:", error);
+
+    // Sign out only after profile verification fails.
+    await signOut(auth).catch(() => {});
 
     throw error;
   }
@@ -331,10 +307,7 @@ export async function getCurrentUser() {
 
   const profile = snapshot.data();
 
-  if (
-    profile.active !== true ||
-    !["admin", "manager", "staff"].includes(profile.role)
-  ) {
+  if (!validateActiveProfile(profile)) {
     return null;
   }
 
@@ -370,6 +343,7 @@ const movement = (tx, ref, data) => {
     doc(collection(db, "stockMovements")),
     {
       ...data,
+      businessId: BUSINESS_ID,
       ref,
       date: today(),
       createdAt: serverTimestamp(),
@@ -385,28 +359,40 @@ const movement = (tx, ref, data) => {
 
 export async function addProduct(data, user) {
 
+  const initialStock = Number(data.stock || 0);
+
+  if (
+    !Number.isInteger(initialStock) ||
+    initialStock < 0
+  ) {
+    throw new Error("Enter a valid opening stock quantity.");
+  }
+
   const ref = doc(collection(db, "products"));
 
   const batch = writeBatch(db);
 
   batch.set(ref, {
     ...data,
+    stock: initialStock,
+    businessId: BUSINESS_ID,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
 
   // Record opening stock.
-  if (Number(data.stock) > 0) {
+  if (initialStock > 0) {
 
     batch.set(
       doc(collection(db, "stockMovements")),
       {
         productId: ref.id,
         productName: data.name,
+        businessId: BUSINESS_ID,
         type: "in",
         reason: "opening stock",
-        qty: Number(data.stock),
-        balanceAfter: Number(data.stock),
+        qty: initialStock,
+        balanceAfter: initialStock,
         ref: ref.id,
         by: user.id || user.uid,
         byName: user.name,
@@ -433,8 +419,13 @@ export async function adjustStock(
   user
 ) {
 
-  if (!Number.isInteger(Number(delta)) || Number(delta) === 0) {
-    throw new Error("Enter a valid stock adjustment quantity.");
+  if (
+    !Number.isInteger(Number(delta)) ||
+    Number(delta) === 0
+  ) {
+    throw new Error(
+      "Enter a valid stock adjustment quantity."
+    );
   }
 
   await runTransaction(db, async (tx) => {
@@ -449,7 +440,8 @@ export async function adjustStock(
 
     const product = snapshot.data();
 
-    const after = Number(product.stock) + Number(delta);
+    const after =
+      Number(product.stock || 0) + Number(delta);
 
     if (after < 0) {
       throw new Error("Stock cannot go below zero.");
@@ -496,7 +488,7 @@ export async function recordSale(
 
   await runTransaction(db, async (tx) => {
 
-    // Read products before writing.
+    // Read all products before writing.
     const snapshots = await Promise.all(
       items.map((item) =>
         tx.get(doc(db, "products", item.productId))
@@ -521,7 +513,7 @@ export async function recordSale(
         throw new Error("Invalid product quantity.");
       }
 
-      if (Number(product.stock) < qty) {
+      if (Number(product.stock || 0) < qty) {
         throw new Error(
           `Only ${product.stock} of ${product.name} left in stock.`
         );
@@ -536,7 +528,7 @@ export async function recordSale(
         qty,
         price: Number(product.price),
         cost: Number(product.costPrice || 0),
-        before: Number(product.stock),
+        before: Number(product.stock || 0),
       };
 
     });
@@ -566,6 +558,7 @@ export async function recordSale(
     });
 
     sale = {
+      businessId: BUSINESS_ID,
       items: lines.map(({ before, ...rest }) => rest),
       total,
       cost,
@@ -632,6 +625,9 @@ export async function recordPurchase(
 
     const product = snapshot.data();
 
+    const newBalance =
+      Number(product.stock || 0) + quantity;
+
     tx.update(productRef, {
       stock: increment(quantity),
       costPrice: cost,
@@ -644,12 +640,13 @@ export async function recordPurchase(
       type: "in",
       reason: "purchase",
       qty: quantity,
-      balanceAfter: Number(product.stock) + quantity,
+      balanceAfter: newBalance,
       by: user.id || user.uid,
       byName: user.name,
     });
 
     tx.set(purchaseRef, {
+      businessId: BUSINESS_ID,
       supplierId: supplier.id,
       supplierName: supplier.name,
       productId,
