@@ -1132,6 +1132,45 @@ const Purchases = () => {
 
   return (
     <div className="min-h-screen w-full min-w-0 max-w-full overflow-x-hidden bg-[#FAF7FC] p-3 sm:p-5">
+        {/* PRINT STYLES */}
+      <style>
+        {`
+          @media print {
+            body * {
+              visibility: hidden !important;
+            }
+
+            .print-area,
+            .print-area * {
+              visibility: visible !important;
+            }
+
+            .print-area {
+              position: absolute !important;
+              left: 0 !important;
+              top: 0 !important;
+              width: 100% !important;
+              margin: 0 !important;
+              padding: 0 !important;
+              background: white !important;
+            }
+
+            .receipt-paper {
+              width: 80mm !important;
+              max-width: 80mm !important;
+              margin: 0 auto !important;
+              padding: 4mm !important;
+              font-size: 11px !important;
+            }
+
+            @page {
+              size: 80mm auto;
+              margin: 3mm;
+            }
+          }
+        `}
+      </style>
+
       {/* HEADER */}
       <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div>
