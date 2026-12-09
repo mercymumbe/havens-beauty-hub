@@ -11,7 +11,6 @@ import {
   ChartNoAxesCombined,
   ShoppingBag,
   Truck,
-  Settings,
   UserRound,
   
 } from "lucide-react";
@@ -83,13 +82,15 @@ function ManagerSidebar({ currentUser, onNavigate }) {
     <aside className="flex h-full w-[245px] flex-col bg-[#321047] text-white">
 
       {/* Branding */}
-      <div className="flex h-[65px] shrink-0 items-center gap-2 border-b border-white/10 px-5">
-    
+      <div className="min-w-0">
+              <h1 className="text-base font-bold leading-tight tracking-wide text-white">
+                HAVEN
+              </h1>
 
-        <span className="text-sm font-bold">
-          Havens Beauty Hub
-        </span>
-      </div>
+              <h2 className="text-sm font-semibold text-[#E9C46A]">
+                 BEAUTY HUB
+              </h2>
+            </div>
 
       {/* Navigation */}
       <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-5">

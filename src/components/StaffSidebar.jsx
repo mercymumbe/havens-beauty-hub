@@ -9,10 +9,9 @@ import {
   ShoppingCart,
   Package,
   UserRound,
-  Settings,
-  CalendarDays,
   Menu,
   X,
+  Sparkles,
 } from "lucide-react";
 
 const StaffSidebar = () => {
@@ -25,23 +24,21 @@ const StaffSidebar = () => {
       path: "/staff/dashboard",
       icon: LayoutDashboard,
     },
-     {
+    {
       name: "Products",
       path: "/staff/products",
       icon: Package,
     },
-     {
+    {
       name: "Sales",
       path: "/staff/sales",
       icon: ShoppingCart,
     },
-   
     {
       name: "Profile",
       path: "/staff/profile",
       icon: UserRound,
     },
-   
   ];
 
   const handleLogout = async () => {
@@ -59,7 +56,19 @@ const StaffSidebar = () => {
   return (
     <>
       {/* Mobile menu button */}
-      <header className="fixed left-0 top-0 z-40 flex h-16 w-full items-center justify-end bg-[#321047] px-4 shadow-md lg:hidden">
+      <header className="fixed left-0 top-0 z-40 flex h-16 w-full items-center justify-between bg-[#321047] px-4 shadow-md lg:hidden">
+
+        {/* Mobile branding */}
+        <div className="flex items-center gap-3">
+
+          <div>
+            <h1 className="text-sm font-bold tracking-wide text-white">
+              Havens Beauty Hub
+            </h1>
+        
+          </div>
+        </div>
+
         <button
           onClick={() => setMobileOpen(!mobileOpen)}
           className="rounded-lg p-2 text-white transition hover:bg-white/10"
@@ -87,6 +96,7 @@ const StaffSidebar = () => {
           ${mobileOpen ? "translate-x-0" : "-translate-x-full"}
         `}
       >
+
         {/* Mobile close button */}
         <div className="flex justify-end p-3 lg:hidden">
           <button
@@ -98,8 +108,30 @@ const StaffSidebar = () => {
           </button>
         </div>
 
+        {/* Havens Beauty Hub Logo */}
+        <div className="border-b border-white/10 px-5 py-6">
+          <div className="flex items-center gap-3">
+
+            <div className="min-w-0">
+              <h1 className="text-base font-bold leading-tight tracking-wide text-white">
+                HAVEN
+              </h1>
+
+              <h2 className="text-sm font-semibold text-[#E9C46A]">
+                 BEAUTY HUB
+              </h2>
+            </div>
+
+          </div>
+        </div>
+
         {/* Navigation links */}
         <nav className="flex-1 space-y-2 overflow-y-auto px-4 py-6">
+
+          <p className="mb-4 px-4 text-[10px] font-semibold uppercase tracking-[2px] text-purple-300">
+            Main Menu
+          </p>
+
           {menuItems.map((item) => {
             const Icon = item.icon;
 
@@ -125,14 +157,20 @@ const StaffSidebar = () => {
         </nav>
 
         {/* Logout button */}
-        
         <div className="border-t border-white/10 p-4">
-           <button
-          onClick={handleLogout}
-          className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm text-purple-200 transition hover:bg-white/10 hover:text-white"
-        >
-          Log Out
-        </button>
+
+          <button
+            onClick={handleLogout}
+            className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-sm font-medium text-purple-200 transition hover:bg-white/10 hover:text-white"
+          >
+            <span className="text-lg">↪</span>
+            Log Out
+          </button>
+
+          <p className="mt-4 text-center text-[10px] text-purple-300">
+            © {new Date().getFullYear()} Havens Beauty Hub
+          </p>
+
         </div>
       </aside>
     </>
