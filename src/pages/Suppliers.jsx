@@ -257,9 +257,6 @@ function Suppliers() {
       {/* Header */}
       <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div>
-          <p className="mb-1 text-sm font-medium text-[#8B65A5]">
-            Business Workspace
-          </p>
 
           <h1 className="text-2xl font-bold text-[#321047] sm:text-3xl">
             Suppliers
