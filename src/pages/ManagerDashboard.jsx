@@ -428,9 +428,6 @@ function ManagerDashboard() {
           <h1 className="text-2xl font-bold text-[#32104F] md:text-3xl">
             Manager Dashboard
           </h1>
-          <p className="mt-1 text-xs text-gray-500 sm:text-sm">
-            Welcome to your business management dashboard.
-          </p>
         </div>
 
         <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:gap-3">
