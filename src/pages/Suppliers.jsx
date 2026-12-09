@@ -62,7 +62,10 @@ function Suppliers() {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
-  // Listen to suppliers belonging to the business.
+  // =====================================================
+  // FIRESTORE LISTENER
+  // =====================================================
+
   useEffect(() => {
     if (!userId) {
       setLoading(false);
@@ -101,6 +104,10 @@ function Suppliers() {
     return () => unsubscribe();
   }, [userId]);
 
+  // =====================================================
+  // FILTER SUPPLIERS
+  // =====================================================
+
   const filteredSuppliers = useMemo(() => {
     const searchText = search.toLowerCase().trim();
 
@@ -119,6 +126,10 @@ function Suppliers() {
         .includes(searchText)
     );
   }, [suppliers, search]);
+
+  // =====================================================
+  // FORM HANDLERS
+  // =====================================================
 
   const resetForm = () => {
     setForm(emptyForm);
@@ -222,6 +233,10 @@ function Suppliers() {
     }
   };
 
+  // =====================================================
+  // DELETE SUPPLIER
+  // =====================================================
+
   const deleteSupplier = async (supplier) => {
     if (!userId) {
       setError("Please sign in again.");
@@ -251,14 +266,39 @@ function Suppliers() {
     }
   };
 
+  // =====================================================
+  // LOADING STATE
+  // =====================================================
+
+  if (loading) {
+    return (
+      <div className="flex min-h-[70vh] items-center justify-center bg-[#F5F3FC] px-4">
+        <div className="text-center">
+          <Loader2
+            size={38}
+            className="mx-auto animate-spin text-[#6D28A8]"
+          />
+
+          <p className="mt-3 text-sm text-gray-500">
+            Loading suppliers...
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  // =====================================================
+  // PAGE
+  // =====================================================
+
   return (
-    <div className="min-h-screen w-full min-w-0 max-w-full overflow-x-hidden bg-[#FAF7FC] p-3 sm:p-5">
+    <div className="min-h-screen w-full min-w-0 overflow-x-hidden bg-[#F5F3FC] p-4 md:p-6 lg:p-8">
 
-      {/* Header */}
-      <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-        <div>
+      {/* HEADER */}
 
-          <h1 className="text-2xl font-bold text-[#321047] sm:text-3xl">
+      <div className="mb-7 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-bold text-[#32104F] md:text-3xl">
             Suppliers
           </h1>
         </div>
@@ -266,22 +306,27 @@ function Suppliers() {
         <button
           type="button"
           onClick={openNewSupplier}
-          className="flex items-center justify-center gap-2 rounded-xl bg-[#7135A0] px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-[#5D2788]"
+          className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#6D28A8] px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-[#521C83] sm:w-auto"
         >
           <Plus size={18} />
           Add Supplier
         </button>
       </div>
 
-      {/* Alerts */}
+      {/* ALERTS */}
+
       {error && (
-        <div className="mb-4 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+        <div className="mb-4 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
           <AlertCircle size={18} className="mt-0.5 shrink-0" />
-          <span>{error}</span>
+
+          <span className="min-w-0 flex-1 break-words">
+            {error}
+          </span>
+
           <button
             type="button"
             onClick={() => setError("")}
-            className="ml-auto"
+            className="shrink-0 rounded-lg p-1 hover:bg-red-100"
           >
             <X size={16} />
           </button>
@@ -289,94 +334,124 @@ function Suppliers() {
       )}
 
       {success && (
-        <div className="mb-4 flex items-start gap-2 rounded-xl border border-green-200 bg-green-50 p-3 text-sm text-green-700">
+        <div className="mb-4 flex items-start gap-2 rounded-xl border border-green-200 bg-green-50 p-4 text-sm text-green-700">
           <CheckCircle size={18} className="mt-0.5 shrink-0" />
-          <span>{success}</span>
+
+          <span className="min-w-0 flex-1">
+            {success}
+          </span>
+
           <button
             type="button"
             onClick={() => setSuccess("")}
-            className="ml-auto"
+            className="shrink-0 rounded-lg p-1 hover:bg-green-100"
           >
             <X size={16} />
           </button>
         </div>
       )}
 
-      {/* Summary */}
-      <div className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <div className="rounded-2xl border border-purple-100 bg-white p-4 shadow-sm">
-          <div className="mb-3 flex items-center justify-between">
-            <span className="text-sm text-gray-500">Total Suppliers</span>
-            <Truck size={22} className="text-[#7135A0]" />
-          </div>
+      {/* SUMMARY CARDS */}
 
-          <h2 className="text-2xl font-bold text-[#321047]">
-            {suppliers.length}
+      <section className="mb-7">
+        <div className="mb-4">
+          <h2 className="text-lg font-bold text-[#32104F]">
+            Supplier Overview
           </h2>
 
-          <p className="mt-1 text-xs text-gray-400">
-            Registered suppliers
-          </p>
         </div>
 
-        <div className="rounded-2xl border border-purple-100 bg-white p-4 shadow-sm">
-          <div className="mb-3 flex items-center justify-between">
-            <span className="text-sm text-gray-500">Contactable Suppliers</span>
-            <Users size={22} className="text-green-600" />
+        <div className="grid grid-cols-1 gap-4 min-[420px]:grid-cols-2">
+
+          <div className="rounded-2xl border border-purple-100 bg-white p-4 shadow-sm sm:p-5">
+            <div className="mb-5 flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-gray-500 sm:text-sm">
+                Total Suppliers
+              </span>
+
+              <div className="rounded-lg bg-purple-100 p-2 text-purple-700">
+                <Truck size={21} />
+              </div>
+            </div>
+
+            <h3 className="text-2xl font-bold text-[#32104F]">
+              {suppliers.length.toLocaleString()}
+            </h3>
           </div>
 
-          <h2 className="text-2xl font-bold text-green-700">
-            {suppliers.filter((s) => s.phone || s.email).length}
-          </h2>
+          <div className="rounded-2xl border border-purple-100 bg-white p-4 shadow-sm sm:p-5">
+            <div className="mb-5 flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-gray-500 sm:text-sm">
+                Contactable Suppliers
+              </span>
 
-          <p className="mt-1 text-xs text-gray-400">
-            Have a phone number or email
-          </p>
+              <div className="rounded-lg bg-green-100 p-2 text-green-700">
+                <Users size={21} />
+              </div>
+            </div>
+
+            <h3 className="text-2xl font-bold text-green-700">
+              {suppliers.filter((s) => s.phone || s.email).length.toLocaleString()}
+            </h3>
+
+          </div>
+
         </div>
-      </div>
+      </section>
 
-      {/* Supplier list */}
-      <section className="overflow-hidden rounded-2xl border border-purple-100 bg-white shadow-sm">
-        <div className="flex flex-col justify-between gap-3 border-b border-gray-100 p-4 sm:flex-row sm:items-center">
+      {/* SUPPLIER DIRECTORY */}
+
+      <section className="min-w-0 overflow-hidden rounded-2xl border border-purple-100 bg-white shadow-sm">
+
+        <div className="flex flex-col justify-between gap-4 border-b border-gray-100 p-4 sm:flex-row sm:items-center sm:p-5">
+
           <div>
-            <h2 className="font-bold text-[#321047]">
+            <h2 className="text-lg font-bold text-[#32104F]">
               Supplier Directory
             </h2>
 
-            <p className="mt-1 text-xs text-gray-500">
-              View and manage your registered suppliers.
-            </p>
           </div>
 
-          <div className="flex items-center gap-2 rounded-xl border border-purple-100 px-3 py-2">
-            <Search size={17} className="text-gray-400" />
+          {/* SEARCH */}
+
+          <div className="flex w-full items-center gap-2 rounded-xl border border-gray-200 bg-white px-3 py-3 focus-within:border-purple-400 focus-within:ring-2 focus-within:ring-purple-500/20 sm:w-72">
+            <Search size={17} className="shrink-0 text-gray-400" />
 
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search suppliers..."
-              className="w-full min-w-0 bg-transparent text-sm outline-none sm:w-56"
+              className="w-full min-w-0 bg-transparent text-sm outline-none"
             />
+
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch("")}
+                className="shrink-0 text-gray-400 hover:text-gray-700"
+              >
+                <X size={16} />
+              </button>
+            )}
           </div>
         </div>
 
-        {loading ? (
-          <div className="flex items-center justify-center gap-2 p-12 text-sm text-gray-500">
-            <Loader2 size={20} className="animate-spin" />
-            Loading suppliers...
-          </div>
-        ) : filteredSuppliers.length === 0 ? (
+        {/* SUPPLIER LIST */}
+
+        {filteredSuppliers.length === 0 ? (
           <div className="flex flex-col items-center justify-center px-4 py-14 text-center">
-            <div className="mb-3 rounded-full bg-purple-50 p-4 text-[#7135A0]">
-              <Truck size={28} />
+            <div className="mb-4 rounded-full bg-purple-50 p-4 text-[#6D28A8]">
+              <Truck size={30} />
             </div>
 
-            <h3 className="font-semibold text-[#321047]">
-              {search ? "No suppliers found" : "No suppliers registered yet"}
+            <h3 className="font-bold text-[#32104F]">
+              {search
+                ? "No suppliers found"
+                : "No suppliers registered yet"}
             </h3>
 
-            <p className="mt-1 max-w-sm text-sm text-gray-500">
+            <p className="mt-2 max-w-sm text-sm text-gray-400">
               {search
                 ? "Try searching with a different name or contact detail."
                 : "Add your first supplier to start building your supplier directory."}
@@ -386,7 +461,7 @@ function Suppliers() {
               <button
                 type="button"
                 onClick={openNewSupplier}
-                className="mt-4 flex items-center gap-2 rounded-xl bg-[#7135A0] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#5D2788]"
+                className="mt-5 flex items-center gap-2 rounded-xl bg-[#6D28A8] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#521C83]"
               >
                 <Plus size={16} />
                 Add First Supplier
@@ -394,111 +469,167 @@ function Suppliers() {
             )}
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-3 p-4 md:grid-cols-2 xl:grid-cols-3">
-            {filteredSuppliers.map((supplier) => (
-              <div
-                key={supplier.id}
-                className="rounded-xl border border-purple-100 p-4 transition hover:border-purple-300 hover:shadow-sm"
-              >
-                <div className="mb-4 flex items-start justify-between gap-3">
-                  <div className="flex min-w-0 items-center gap-3">
-                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-purple-50 text-[#7135A0]">
-                      <Building2 size={22} />
+          <>
+            <div className="grid grid-cols-1 gap-4 p-4 sm:p-5 md:grid-cols-2 xl:grid-cols-3">
+
+              {filteredSuppliers.map((supplier) => (
+                <div
+                  key={supplier.id}
+                  className="min-w-0 rounded-2xl border border-purple-100 bg-white p-4 transition hover:border-purple-300 hover:shadow-md sm:p-5"
+                >
+
+                  {/* CARD HEADER */}
+
+                  <div className="mb-4 flex items-start justify-between gap-3">
+
+                    <div className="flex min-w-0 items-center gap-3">
+                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-purple-100 text-purple-700">
+                        <Building2 size={22} />
+                      </div>
+
+                      <div className="min-w-0">
+                        <h3 className="break-words font-bold text-[#32104F]">
+                          {supplier.name}
+                        </h3>
+
+                        <p className="mt-1 text-xs text-gray-400">
+                          Registered Supplier
+                        </p>
+                      </div>
                     </div>
 
-                    <div className="min-w-0">
-                      <h3 className="truncate font-bold text-[#321047]">
-                        {supplier.name}
-                      </h3>
+                    {/* ACTIONS */}
 
-                      <p className="mt-1 text-xs text-gray-400">
-                        Supplier
-                      </p>
+                    <div className="flex shrink-0 items-center gap-0.5">
+
+                      <button
+                        type="button"
+                        onClick={() => setSelectedSupplier(supplier)}
+                        title="View supplier"
+                        className="rounded-lg p-2 text-[#6D28A8] hover:bg-purple-50"
+                      >
+                        <Eye size={17} />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => startEdit(supplier)}
+                        title="Edit supplier"
+                        className="rounded-lg p-2 text-blue-600 hover:bg-blue-50"
+                      >
+                        <Pencil size={17} />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => deleteSupplier(supplier)}
+                        title="Delete supplier"
+                        className="rounded-lg p-2 text-red-500 hover:bg-red-50"
+                      >
+                        <Trash2 size={17} />
+                      </button>
+
                     </div>
                   </div>
 
-                  <div className="flex shrink-0 items-center gap-1">
+                  {/* CONTACT DETAILS */}
+
+                  <div className="space-y-3 border-t border-gray-100 pt-4 text-sm">
+
+                    {supplier.contactPerson && (
+                      <div className="flex min-w-0 items-center gap-2 text-gray-600">
+                        <UserRound size={16} className="shrink-0 text-gray-400" />
+                        <span className="min-w-0 break-words">
+                          {supplier.contactPerson}
+                        </span>
+                      </div>
+                    )}
+
+                    {supplier.phone && (
+                      <div className="flex min-w-0 items-center gap-2 text-gray-600">
+                        <Phone size={16} className="shrink-0 text-gray-400" />
+                        <span className="min-w-0 break-all">
+                          {supplier.phone}
+                        </span>
+                      </div>
+                    )}
+
+                    {supplier.email && (
+                      <div className="flex min-w-0 items-center gap-2 text-gray-600">
+                        <Mail size={16} className="shrink-0 text-gray-400" />
+                        <span className="min-w-0 break-all">
+                          {supplier.email}
+                        </span>
+                      </div>
+                    )}
+
+                    {supplier.address && (
+                      <div className="flex min-w-0 items-start gap-2 text-gray-600">
+                        <MapPin size={16} className="mt-0.5 shrink-0 text-gray-400" />
+                        <span className="min-w-0 break-words">
+                          {supplier.address}
+                        </span>
+                      </div>
+                    )}
+
+                    {!supplier.phone && !supplier.email && (
+                      <p className="text-xs text-gray-400">
+                        No contact details available.
+                      </p>
+                    )}
+
+                  </div>
+
+                  {/* CARD FOOTER */}
+
+                  <div className="mt-4 flex items-center justify-between border-t border-gray-100 pt-3">
+                    <span className="text-xs text-gray-400">
+                      Supplier contact
+                    </span>
+
                     <button
                       type="button"
                       onClick={() => setSelectedSupplier(supplier)}
-                      title="View supplier"
-                      className="rounded-lg p-2 text-[#7135A0] hover:bg-purple-50"
+                      className="text-xs font-semibold text-[#6D28A8] hover:underline"
                     >
-                      <Eye size={16} />
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => startEdit(supplier)}
-                      title="Edit supplier"
-                      className="rounded-lg p-2 text-[#7135A0] hover:bg-purple-50"
-                    >
-                      <Pencil size={16} />
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => deleteSupplier(supplier)}
-                      title="Delete supplier"
-                      className="rounded-lg p-2 text-red-500 hover:bg-red-50"
-                    >
-                      <Trash2 size={16} />
+                      View details
                     </button>
                   </div>
+
                 </div>
+              ))}
 
-                <div className="space-y-2 border-t border-gray-100 pt-3 text-sm">
-                  {supplier.contactPerson && (
-                    <p className="flex items-center gap-2 text-gray-600">
-                      <UserRound size={15} className="shrink-0 text-gray-400" />
-                      <span className="truncate">{supplier.contactPerson}</span>
-                    </p>
-                  )}
+            </div>
 
-                  {supplier.phone && (
-                    <p className="flex items-center gap-2 text-gray-600">
-                      <Phone size={15} className="shrink-0 text-gray-400" />
-                      <span>{supplier.phone}</span>
-                    </p>
-                  )}
-
-                  {supplier.email && (
-                    <p className="flex items-center gap-2 text-gray-600">
-                      <Mail size={15} className="shrink-0 text-gray-400" />
-                      <span className="truncate">{supplier.email}</span>
-                    </p>
-                  )}
-
-                  {supplier.address && (
-                    <p className="flex items-start gap-2 text-gray-600">
-                      <MapPin size={15} className="mt-0.5 shrink-0 text-gray-400" />
-                      <span className="line-clamp-2">{supplier.address}</span>
-                    </p>
-                  )}
-
-                  {!supplier.phone && !supplier.email && (
-                    <p className="text-xs text-gray-400">
-                      No contact details available.
-                    </p>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
+            <div className="border-t border-gray-100 bg-[#FAF7FC] px-4 py-3 sm:px-5">
+              <p className="text-xs text-gray-400">
+                Showing {filteredSuppliers.length} of {suppliers.length} suppliers
+              </p>
+            </div>
+          </>
         )}
+
       </section>
 
-      {/* Add / Edit supplier modal */}
+      {/* =================================================
+          ADD / EDIT SUPPLIER MODAL
+      ================================================= */}
+
       {showForm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/50 p-3 sm:p-5">
           <div className="my-auto w-full max-w-2xl overflow-hidden rounded-2xl bg-white shadow-2xl">
+
+            {/* MODAL HEADER */}
+
             <div className="flex items-center justify-between border-b border-gray-100 p-4 sm:p-5">
               <div>
-                <h2 className="text-lg font-bold text-[#321047]">
-                  {editingSupplier ? "Edit Supplier" : "Register Supplier"}
+                <h2 className="text-lg font-bold text-[#32104F]">
+                  {editingSupplier
+                    ? "Edit Supplier"
+                    : "Register Supplier"}
                 </h2>
 
-                <p className="mt-1 text-xs text-gray-500">
+                <p className="mt-1 text-xs text-gray-400">
                   Enter your supplier's business and contact information.
                 </p>
               </div>
@@ -512,10 +643,16 @@ function Suppliers() {
               </button>
             </div>
 
+            {/* FORM */}
+
             <form onSubmit={handleSubmit}>
+
               <div className="max-h-[70vh] space-y-4 overflow-y-auto p-4 sm:p-5">
+
+                {/* BUSINESS NAME */}
+
                 <div>
-                  <label className="mb-2 block text-xs font-semibold text-[#321047]">
+                  <label className="mb-2 block text-xs font-semibold text-[#32104F]">
                     Supplier / Business Name *
                   </label>
 
@@ -530,12 +667,14 @@ function Suppliers() {
                       }))
                     }
                     placeholder="e.g. Beauty Wholesale Kenya"
-                    className="w-full rounded-xl border border-purple-100 px-3 py-3 text-sm outline-none focus:border-[#7135A0]"
+                    className="w-full rounded-xl border border-gray-200 px-3 py-3 text-sm outline-none focus:border-purple-400 focus:ring-2 focus:ring-purple-500/20"
                   />
                 </div>
 
+                {/* CONTACT PERSON */}
+
                 <div>
-                  <label className="mb-2 block text-xs font-semibold text-[#321047]">
+                  <label className="mb-2 block text-xs font-semibold text-[#32104F]">
                     Contact Person
                   </label>
 
@@ -549,13 +688,16 @@ function Suppliers() {
                       }))
                     }
                     placeholder="Name of contact person"
-                    className="w-full rounded-xl border border-purple-100 px-3 py-3 text-sm outline-none focus:border-[#7135A0]"
+                    className="w-full rounded-xl border border-gray-200 px-3 py-3 text-sm outline-none focus:border-purple-400 focus:ring-2 focus:ring-purple-500/20"
                   />
                 </div>
 
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {/* PHONE AND EMAIL */}
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+
                   <div>
-                    <label className="mb-2 block text-xs font-semibold text-[#321047]">
+                    <label className="mb-2 block text-xs font-semibold text-[#32104F]">
                       Phone Number
                     </label>
 
@@ -569,12 +711,12 @@ function Suppliers() {
                         }))
                       }
                       placeholder="e.g. 07XX XXX XXX"
-                      className="w-full rounded-xl border border-purple-100 px-3 py-3 text-sm outline-none focus:border-[#7135A0]"
+                      className="w-full rounded-xl border border-gray-200 px-3 py-3 text-sm outline-none focus:border-purple-400 focus:ring-2 focus:ring-purple-500/20"
                     />
                   </div>
 
                   <div>
-                    <label className="mb-2 block text-xs font-semibold text-[#321047]">
+                    <label className="mb-2 block text-xs font-semibold text-[#32104F]">
                       Email Address
                     </label>
 
@@ -588,13 +730,16 @@ function Suppliers() {
                         }))
                       }
                       placeholder="supplier@example.com"
-                      className="w-full rounded-xl border border-purple-100 px-3 py-3 text-sm outline-none focus:border-[#7135A0]"
+                      className="w-full rounded-xl border border-gray-200 px-3 py-3 text-sm outline-none focus:border-purple-400 focus:ring-2 focus:ring-purple-500/20"
                     />
                   </div>
+
                 </div>
 
+                {/* ADDRESS */}
+
                 <div>
-                  <label className="mb-2 block text-xs font-semibold text-[#321047]">
+                  <label className="mb-2 block text-xs font-semibold text-[#32104F]">
                     Physical Address
                   </label>
 
@@ -608,40 +753,46 @@ function Suppliers() {
                       }))
                     }
                     placeholder="Supplier location or address"
-                    className="w-full rounded-xl border border-purple-100 px-3 py-3 text-sm outline-none focus:border-[#7135A0]"
+                    className="w-full rounded-xl border border-gray-200 px-3 py-3 text-sm outline-none focus:border-purple-400 focus:ring-2 focus:ring-purple-500/20"
                   />
                 </div>
 
+                {/* NOTES */}
+
                 <div>
-                  <label className="mb-2 block text-xs font-semibold text-[#321047]">
+                  <label className="mb-2 block text-xs font-semibold text-[#32104F]">
                     Additional Notes
                   </label>
 
                   <textarea
-                    rows="3"
+                    rows={3}
                     value={form.notes}
                     onChange={(e) =>
                       setForm((previous) => ({
-                        ...previous,
                         ...previous,
                         notes: e.target.value,
                       }))
                     }
                     placeholder="Payment terms, delivery arrangements, or other notes..."
-                    className="w-full resize-none rounded-xl border border-purple-100 px-3 py-3 text-sm outline-none focus:border-[#7135A0]"
+                    className="w-full resize-none rounded-xl border border-gray-200 px-3 py-3 text-sm outline-none focus:border-purple-400 focus:ring-2 focus:ring-purple-500/20"
                   />
                 </div>
 
                 <p className="rounded-xl bg-purple-50 p-3 text-xs leading-5 text-purple-800">
                   Enter at least one contact method: a phone number or email address.
                 </p>
+
               </div>
 
-              <div className="flex flex-col-reverse justify-end gap-2 border-t border-gray-100 p-4 sm:flex-row">
+              {/* FORM FOOTER */}
+
+              <div className="flex flex-col-reverse justify-end gap-2 border-t border-gray-100 p-4 sm:flex-row sm:p-5">
+
                 <button
                   type="button"
                   onClick={closeForm}
-                  className="rounded-xl border border-gray-200 px-5 py-3 text-sm font-semibold text-gray-600 hover:bg-gray-50"
+                  disabled={saving}
+                  className="rounded-xl border border-gray-200 px-5 py-3 text-sm font-semibold text-gray-600 hover:bg-gray-50 disabled:opacity-50"
                 >
                   Cancel
                 </button>
@@ -649,7 +800,7 @@ function Suppliers() {
                 <button
                   type="submit"
                   disabled={saving}
-                  className="flex items-center justify-center gap-2 rounded-xl bg-[#7135A0] px-5 py-3 text-sm font-semibold text-white hover:bg-[#5D2788] disabled:opacity-50"
+                  className="flex items-center justify-center gap-2 rounded-xl bg-[#6D28A8] px-5 py-3 text-sm font-semibold text-white hover:bg-[#521C83] disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {saving ? (
                     <Loader2 size={17} className="animate-spin" />
@@ -663,23 +814,30 @@ function Suppliers() {
                       ? "Save Changes"
                       : "Register Supplier"}
                 </button>
+
               </div>
             </form>
           </div>
         </div>
       )}
 
-      {/* Supplier details modal */}
+      {/* =================================================
+          SUPPLIER DETAILS MODAL
+      ================================================= */}
+
       {selectedSupplier && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/50 p-3">
+        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/50 p-3 sm:p-5">
           <div className="my-auto w-full max-w-lg overflow-hidden rounded-2xl bg-white shadow-2xl">
-            <div className="flex items-center justify-between border-b border-gray-100 p-4">
+
+            {/* HEADER */}
+
+            <div className="flex items-center justify-between border-b border-gray-100 p-4 sm:p-5">
               <div>
-                <h2 className="font-bold text-[#321047]">
+                <h2 className="text-lg font-bold text-[#32104F]">
                   Supplier Details
                 </h2>
 
-                <p className="mt-1 text-xs text-gray-500">
+                <p className="mt-1 text-xs text-gray-400">
                   {selectedSupplier.name}
                 </p>
               </div>
@@ -693,18 +851,22 @@ function Suppliers() {
               </button>
             </div>
 
-            <div className="space-y-4 p-5">
-              <div className="flex items-center gap-3 rounded-xl bg-purple-50 p-4">
-                <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-white text-[#7135A0]">
+            {/* DETAILS */}
+
+            <div className="max-h-[65vh] space-y-5 overflow-y-auto p-4 sm:p-5">
+
+              <div className="flex min-w-0 items-center gap-3 rounded-xl bg-purple-50 p-4">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-white text-[#6D28A8]">
                   <Building2 size={24} />
                 </div>
 
-                <div>
-                  <h3 className="font-bold text-[#321047]">
+                <div className="min-w-0">
+                  <h3 className="break-words font-bold text-[#32104F]">
                     {selectedSupplier.name}
                   </h3>
-                  <p className="text-xs text-gray-500">
-                    Registered supplier
+
+                  <p className="mt-1 text-xs text-gray-400">
+                    Registered Supplier
                   </p>
                 </div>
               </div>
@@ -714,22 +876,29 @@ function Suppliers() {
                 ["Phone Number", selectedSupplier.phone],
                 ["Email Address", selectedSupplier.email],
                 ["Address", selectedSupplier.address],
-                ["Notes", selectedSupplier.notes],
+                ["Additional Notes", selectedSupplier.notes],
               ].map(([label, value]) => (
-                <div key={label}>
-                  <p className="text-xs text-gray-400">{label}</p>
-                  <p className="mt-1 break-words text-sm font-medium text-[#321047]">
+                <div key={label} className="border-b border-gray-100 pb-3 last:border-0">
+                  <p className="text-xs font-medium text-gray-400">
+                    {label}
+                  </p>
+
+                  <p className="mt-1 break-words text-sm font-medium text-[#32104F]">
                     {value || "—"}
                   </p>
                 </div>
               ))}
+
             </div>
 
-            <div className="flex justify-end gap-2 border-t border-gray-100 p-4">
+            {/* FOOTER */}
+
+            <div className="flex flex-col-reverse justify-end gap-2 border-t border-gray-100 p-4 sm:flex-row sm:p-5">
+
               <button
                 type="button"
                 onClick={() => setSelectedSupplier(null)}
-                className="rounded-xl border border-gray-200 px-4 py-2 text-sm font-semibold text-gray-600"
+                className="rounded-xl border border-gray-200 px-4 py-2.5 text-sm font-semibold text-gray-600 hover:bg-gray-50"
               >
                 Close
               </button>
@@ -737,15 +906,18 @@ function Suppliers() {
               <button
                 type="button"
                 onClick={() => startEdit(selectedSupplier)}
-                className="flex items-center gap-2 rounded-xl bg-[#7135A0] px-4 py-2 text-sm font-semibold text-white hover:bg-[#5D2788]"
+                className="flex items-center justify-center gap-2 rounded-xl bg-[#6D28A8] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#521C83]"
               >
                 <Pencil size={15} />
                 Edit Supplier
               </button>
+
             </div>
+
           </div>
         </div>
       )}
+
     </div>
   );
 }
