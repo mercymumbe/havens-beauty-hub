@@ -42,8 +42,6 @@ const money = (amount) =>
     maximumFractionDigits: 2,
   }).format(Number(amount || 0));
 
-// stockQuantity is the authoritative stock field.
-// quantity is retained for compatibility with older pages.
 const getQuantity = (product) =>
   Number(product.stockQuantity ?? product.quantity ?? 0);
 
@@ -196,10 +194,7 @@ const Products = () => {
       } catch (err) {
         if (!cancelled) {
           setError(
-            getFirebaseError(
-              err,
-              "Unable to verify your account."
-            )
+            getFirebaseError(err, "Unable to verify your account.")
           );
           setLoading(false);
         }
@@ -221,9 +216,6 @@ const Products = () => {
     if (!userUid || !userRole) return;
 
     setLoading(true);
-
-    // Firestore rules require the businessId field.
-    // This query is compatible with sameBusiness(resource.data).
 
     const productsQuery = query(
       collection(db, "products"),
@@ -569,17 +561,11 @@ const Products = () => {
           );
         }
 
-        // stockQuantity is required by the current rules.
-        // quantity is mirrored for compatibility with older pages.
-
         transaction.update(productRef, {
           stockQuantity: newQuantity,
           quantity: newQuantity,
           updatedAt: serverTimestamp(),
         });
-
-        // Stock movements must contain businessId.
-        // Rules allow creation but prohibit editing and deletion.
 
         transaction.set(movementRef, {
           businessId: BUSINESS_ID,
@@ -630,9 +616,9 @@ const Products = () => {
 
   if (loading) {
     return (
-      <div className="flex min-h-[60vh] items-center justify-center bg-[#f8f7fc]">
+      <div className="flex min-h-[60vh] items-center justify-center bg-[#F5F3FC]">
         <div className="flex flex-col items-center gap-3">
-          <Loader2 className="h-10 w-10 animate-spin text-purple-700" />
+          <Loader2 className="h-10 w-10 animate-spin text-[#6D28A8]" />
           <p className="text-sm font-medium text-gray-500">
             Loading inventory...
           </p>
@@ -646,29 +632,31 @@ const Products = () => {
   // ===================================================
 
   return (
-    <div className="min-h-screen bg-[#f8f7fc] px-2 py-2 sm:px-6 lg:px-8">
-      <div className="mx-auto max-w-[1600px] space-y-7">
+    <div className="min-h-screen w-full min-w-0 overflow-x-hidden bg-[#F5F3FC] p-4 md:p-6 lg:p-8">
+      <div className="mx-auto w-full max-w-[1600px] space-y-6">
 
         {/* HEADER */}
 
-        <div className="flex flex-col gap-3 pb-4">
-          <div>
-            <h1 className="text-2xl font-extrabold tracking-tight text-[#321047] sm:text-3xl">
-              Products & Inventory
-            </h1>
-          </div>
+        <div className="flex flex-col gap-2">
+          <h1 className="text-2xl font-bold tracking-tight text-[#32104F] md:text-3xl">
+            Products & Inventory
+          </h1>
+
+          <p className="text-sm text-gray-500">
+            Monitor your products, available stock and inventory levels.
+          </p>
         </div>
 
         {/* ALERTS */}
 
         {error && (
-          <div className="flex items-start gap-3 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+          <div className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
             <AlertTriangle size={19} className="mt-0.5 shrink-0" />
             <p className="flex-1">{error}</p>
 
             <button
               onClick={() => setError("")}
-              className="rounded-lg p-1"
+              className="rounded-lg p-1 transition hover:bg-red-100"
             >
               <X size={17} />
             </button>
@@ -676,13 +664,13 @@ const Products = () => {
         )}
 
         {success && (
-          <div className="flex items-start gap-3 rounded-2xl border border-green-200 bg-green-50 p-4 text-sm text-green-700">
+          <div className="flex items-start gap-3 rounded-xl border border-green-200 bg-green-50 p-4 text-sm text-green-700">
             <CheckCircle size={19} className="mt-0.5 shrink-0" />
             <p className="flex-1">{success}</p>
 
             <button
               onClick={() => setSuccess("")}
-              className="rounded-lg p-1"
+              className="rounded-lg p-1 transition hover:bg-green-100"
             >
               <X size={17} />
             </button>
@@ -699,7 +687,7 @@ const Products = () => {
 
         {/* SUMMARY CARDS */}
 
-        <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 min-[420px]:grid-cols-2 xl:grid-cols-3">
 
           <SummaryCard
             title="Total Products"
@@ -730,16 +718,16 @@ const Products = () => {
         {/* STOCK ALERTS */}
 
         {(stats.lowStock > 0 || stats.outOfStock > 0) && (
-          <div className="overflow-hidden rounded-2xl border border-amber-200 bg-white">
-            <div className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="overflow-hidden rounded-2xl border border-purple-100 bg-white shadow-sm">
+            <div className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
 
               <div className="flex items-start gap-3">
                 <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
                   <AlertTriangle size={22} />
                 </div>
 
-                <div>
-                  <h3 className="font-bold text-gray-900">
+                <div className="min-w-0">
+                  <h3 className="font-bold text-[#32104F]">
                     Inventory Alerts
                   </h3>
 
@@ -753,14 +741,14 @@ const Products = () => {
               <div className="flex flex-wrap gap-2">
                 <button
                   onClick={() => setStatusFilter("Low Stock")}
-                  className="rounded-xl bg-amber-50 px-4 py-2.5 text-sm font-semibold text-amber-800"
+                  className="rounded-xl bg-amber-50 px-4 py-2.5 text-sm font-semibold text-amber-800 transition hover:bg-amber-100"
                 >
                   View low stock
                 </button>
 
                 <button
                   onClick={() => setStatusFilter("Out of Stock")}
-                  className="rounded-xl bg-red-50 px-4 py-2.5 text-sm font-semibold text-red-700"
+                  className="rounded-xl bg-red-50 px-4 py-2.5 text-sm font-semibold text-red-700 transition hover:bg-red-100"
                 >
                   View out of stock
                 </button>
@@ -773,11 +761,11 @@ const Products = () => {
 
         <div className="overflow-hidden rounded-2xl border border-purple-100 bg-white shadow-sm">
 
-          <div className="border-b border-purple-100 p-5 sm:p-6">
-            <div className="flex flex-col gap-5 xl:flex-row xl:items-center xl:justify-between">
+          <div className="border-b border-purple-100 p-4 sm:p-5 lg:p-6">
+            <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
 
               <div>
-                <h2 className="text-lg font-bold text-[#321047]">
+                <h2 className="text-lg font-bold text-[#32104F]">
                   Product Inventory
                 </h2>
 
@@ -788,7 +776,7 @@ const Products = () => {
 
               <div className="flex w-full flex-col gap-3 sm:flex-row xl:w-auto">
 
-                <div className="relative flex-1 xl:w-72">
+                <div className="relative min-w-0 flex-1 xl:w-72">
                   <Search
                     size={18}
                     className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
@@ -798,14 +786,14 @@ const Products = () => {
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                     placeholder="Search products..."
-                    className="w-full rounded-xl border border-purple-100 bg-gray-50 py-3 pl-10 pr-4 text-sm outline-none focus:border-purple-500 focus:bg-white focus:ring-4 focus:ring-purple-100"
+                    className="w-full rounded-xl border border-purple-100 bg-gray-50 py-3 pl-10 pr-4 text-sm outline-none transition focus:border-[#6D28A8] focus:bg-white focus:ring-4 focus:ring-purple-100"
                   />
                 </div>
 
                 <select
                   value={statusFilter}
                   onChange={(e) => setStatusFilter(e.target.value)}
-                  className="rounded-xl border border-purple-100 bg-gray-50 px-4 py-3 text-sm outline-none focus:border-purple-500 focus:bg-white focus:ring-4 focus:ring-purple-100"
+                  className="w-full rounded-xl border border-purple-100 bg-gray-50 px-4 py-3 text-sm outline-none transition focus:border-[#6D28A8] focus:bg-white focus:ring-4 focus:ring-purple-100 sm:w-auto"
                 >
                   <option value="All">All Stock Status</option>
                   <option value="In Stock">In Stock</option>
@@ -822,7 +810,7 @@ const Products = () => {
           <div className="overflow-x-auto">
             <table className="w-full min-w-[850px] text-left">
 
-              <thead className="bg-[#faf8fd] text-xs uppercase tracking-wider text-gray-500">
+              <thead className="bg-[#FAF7FC] text-xs uppercase tracking-wider text-gray-500">
                 <tr>
                   <th className="px-6 py-4 font-bold">Product</th>
                   <th className="px-6 py-4 font-bold">Selling Price</th>
@@ -858,7 +846,10 @@ const Products = () => {
                     const status = getStockStatus(product);
 
                     return (
-                      <tr key={product.id} className="bg-white">
+                      <tr
+                        key={product.id}
+                        className="bg-white transition hover:bg-purple-50/50"
+                      >
 
                         <td className="px-6 py-4">
                           <div className="flex items-center gap-3">
@@ -870,7 +861,7 @@ const Products = () => {
                                 className="h-12 w-12 shrink-0 rounded-xl border border-gray-100 bg-gray-50 object-cover"
                               />
                             ) : (
-                              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-purple-50 text-purple-700">
+                              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-purple-100 text-purple-700">
                                 <Package size={22} />
                               </div>
                             )}
@@ -901,7 +892,7 @@ const Products = () => {
 
                         <td className="px-6 py-4">
                           <div className="flex flex-col">
-                            <span className="text-base font-extrabold text-gray-900">
+                            <span className="text-base font-extrabold text-[#32104F]">
                               {getQuantity(product)}
                             </span>
 
@@ -929,7 +920,7 @@ const Products = () => {
                             <button
                               onClick={() => openDetails(product)}
                               title="View details"
-                              className="rounded-lg border border-blue-100 bg-blue-50 p-2.5 text-blue-700"
+                              className="rounded-lg border border-blue-100 bg-blue-50 p-2.5 text-blue-700 transition hover:bg-blue-100"
                             >
                               <Eye size={16} />
                             </button>
@@ -939,7 +930,7 @@ const Products = () => {
                                 <button
                                   onClick={() => openEdit(product)}
                                   title="Edit product"
-                                  className="rounded-lg border border-purple-100 bg-purple-50 p-2.5 text-purple-700"
+                                  className="rounded-lg border border-purple-100 bg-purple-50 p-2.5 text-purple-700 transition hover:bg-purple-100"
                                 >
                                   <Pencil size={16} />
                                 </button>
@@ -949,7 +940,7 @@ const Products = () => {
                                     openAdjustment(product, "Stock In")
                                   }
                                   title="Record stock correction in"
-                                  className="rounded-lg border border-green-100 bg-green-50 p-2.5 text-green-700"
+                                  className="rounded-lg border border-green-100 bg-green-50 p-2.5 text-green-700 transition hover:bg-green-100"
                                 >
                                   <ArrowDownCircle size={16} />
                                 </button>
@@ -959,7 +950,7 @@ const Products = () => {
                                     openAdjustment(product, "Stock Out")
                                   }
                                   title="Record stock loss"
-                                  className="rounded-lg border border-orange-100 bg-orange-50 p-2.5 text-orange-700"
+                                  className="rounded-lg border border-orange-100 bg-orange-50 p-2.5 text-orange-700 transition hover:bg-orange-100"
                                 >
                                   <ArrowUpCircle size={16} />
                                 </button>
@@ -977,6 +968,10 @@ const Products = () => {
               </tbody>
             </table>
           </div>
+
+          <div className="border-t border-gray-100 px-4 py-3 text-xs text-gray-500 sm:px-6">
+            Showing {filteredProducts.length} of {products.length} products
+          </div>
         </div>
 
         {/* EDIT PRODUCT MODAL */}
@@ -984,12 +979,12 @@ const Products = () => {
         {showEdit && editingProduct && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-950/60 p-3 backdrop-blur-sm sm:p-5">
 
-            <div className="max-h-[95vh] w-full max-w-3xl overflow-y-auto rounded-3xl bg-white shadow-2xl">
+            <div className="max-h-[95vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-purple-100 bg-white shadow-2xl">
 
-              <div className="sticky top-0 z-10 flex items-center justify-between border-b border-gray-100 bg-white px-5 py-5 sm:px-7">
+              <div className="sticky top-0 z-10 flex items-center justify-between border-b border-purple-100 bg-white px-5 py-5 sm:px-7">
 
                 <div>
-                  <h2 className="text-xl font-extrabold text-[#321047]">
+                  <h2 className="text-xl font-bold text-[#32104F]">
                     Edit Product
                   </h2>
 
@@ -1000,7 +995,7 @@ const Products = () => {
 
                 <button
                   onClick={closeEdit}
-                  className="rounded-xl bg-gray-100 p-2.5 text-gray-500 hover:bg-red-50 hover:text-red-600"
+                  className="rounded-xl bg-gray-100 p-2.5 text-gray-500 transition hover:bg-red-50 hover:text-red-600"
                 >
                   <X size={21} />
                 </button>
@@ -1069,7 +1064,7 @@ const Products = () => {
                       name="packUnit"
                       value={editForm.packUnit}
                       onChange={handleEditChange}
-                      className="w-full rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm outline-none focus:border-purple-500 focus:bg-white focus:ring-4 focus:ring-purple-100"
+                      className="w-full rounded-xl border border-purple-100 bg-gray-50 px-4 py-3 text-sm outline-none transition focus:border-[#6D28A8] focus:bg-white focus:ring-4 focus:ring-purple-100"
                     >
                       <option value="g">Grams (g)</option>
                       <option value="kg">Kilograms (kg)</option>
@@ -1109,7 +1104,7 @@ const Products = () => {
                       name="unit"
                       value={editForm.unit}
                       onChange={handleEditChange}
-                      className="w-full rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm outline-none focus:border-purple-500 focus:bg-white focus:ring-4 focus:ring-purple-100"
+                      className="w-full rounded-xl border border-purple-100 bg-gray-50 px-4 py-3 text-sm outline-none transition focus:border-[#6D28A8] focus:bg-white focus:ring-4 focus:ring-purple-100"
                     >
                       <option value="pieces">Pieces</option>
                       <option value="bottles">Bottles</option>
@@ -1129,7 +1124,7 @@ const Products = () => {
                   <button
                     type="button"
                     onClick={closeEdit}
-                    className="rounded-xl border border-gray-200 px-6 py-3 text-sm font-semibold text-gray-700 hover:bg-gray-50"
+                    className="rounded-xl border border-gray-200 px-6 py-3 text-sm font-semibold text-gray-700 transition hover:bg-gray-50"
                   >
                     Cancel
                   </button>
@@ -1137,7 +1132,7 @@ const Products = () => {
                   <button
                     type="submit"
                     disabled={saving}
-                    className="flex items-center justify-center gap-2 rounded-xl bg-[#5b2380] px-7 py-3 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-60"
+                    className="flex items-center justify-center gap-2 rounded-xl bg-[#6D28A8] px-7 py-3 text-sm font-bold text-white transition hover:bg-[#521C83] disabled:cursor-not-allowed disabled:opacity-60"
                   >
                     {saving ? (
                       <Loader2 size={18} className="animate-spin" />
@@ -1159,12 +1154,12 @@ const Products = () => {
         {showAdjustment && selectedProduct && (
           <div className="fixed inset-0 z-[60] flex items-center justify-center bg-gray-950/60 p-3 backdrop-blur-sm">
 
-            <div className="max-h-[95vh] w-full max-w-lg overflow-y-auto rounded-3xl bg-white shadow-2xl">
+            <div className="max-h-[95vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-purple-100 bg-white shadow-2xl">
 
-              <div className="flex items-center justify-between border-b border-gray-100 p-5 sm:p-6">
+              <div className="flex items-center justify-between border-b border-purple-100 p-5 sm:p-6">
 
                 <div>
-                  <h2 className="text-xl font-extrabold text-[#321047]">
+                  <h2 className="text-xl font-bold text-[#32104F]">
                     Stock Correction
                   </h2>
 
@@ -1175,7 +1170,7 @@ const Products = () => {
 
                 <button
                   onClick={() => setShowAdjustment(false)}
-                  className="rounded-xl bg-gray-100 p-2.5 text-gray-500 hover:bg-red-50 hover:text-red-600"
+                  className="rounded-xl bg-gray-100 p-2.5 text-gray-500 transition hover:bg-red-50 hover:text-red-600"
                 >
                   <X size={20} />
                 </button>
@@ -1187,12 +1182,12 @@ const Products = () => {
                 className="space-y-5 p-5 sm:p-6"
               >
 
-                <div className="rounded-2xl bg-purple-50 p-4">
-                  <p className="text-sm font-medium text-purple-600">
+                <div className="rounded-2xl bg-[#F0EAF8] p-4">
+                  <p className="text-sm font-medium text-[#6D28A8]">
                     Current available stock
                   </p>
 
-                  <p className="mt-1 text-3xl font-extrabold text-[#321047]">
+                  <p className="mt-1 text-3xl font-extrabold text-[#32104F]">
                     {getQuantity(selectedProduct)}{" "}
                     <span className="text-base font-medium text-gray-500">
                       {selectedProduct.unit || "pieces"}
@@ -1214,7 +1209,7 @@ const Products = () => {
                         reason: "",
                       }))
                     }
-                    className="w-full rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm outline-none focus:border-purple-500 focus:bg-white focus:ring-4 focus:ring-purple-100"
+                    className="w-full rounded-xl border border-purple-100 bg-gray-50 px-4 py-3 text-sm outline-none transition focus:border-[#6D28A8] focus:bg-white focus:ring-4 focus:ring-purple-100"
                   >
                     <option value="Stock Out">Stock Out</option>
                     <option value="Stock In">Stock In</option>
@@ -1239,7 +1234,7 @@ const Products = () => {
                     }
                     required
                     placeholder="Enter quantity"
-                    className="w-full rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm outline-none focus:border-purple-500 focus:bg-white focus:ring-4 focus:ring-purple-100"
+                    className="w-full rounded-xl border border-purple-100 bg-gray-50 px-4 py-3 text-sm outline-none transition focus:border-[#6D28A8] focus:bg-white focus:ring-4 focus:ring-purple-100"
                   />
                 </div>
 
@@ -1257,7 +1252,7 @@ const Products = () => {
                       }))
                     }
                     required
-                    className="w-full rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm outline-none focus:border-purple-500 focus:bg-white focus:ring-4 focus:ring-purple-100"
+                    className="w-full rounded-xl border border-purple-100 bg-gray-50 px-4 py-3 text-sm outline-none transition focus:border-[#6D28A8] focus:bg-white focus:ring-4 focus:ring-purple-100"
                   >
                     <option value="">Select reason</option>
 
@@ -1302,7 +1297,7 @@ const Products = () => {
                       }))
                     }
                     placeholder="Explain this stock correction..."
-                    className="w-full rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm outline-none focus:border-purple-500 focus:bg-white focus:ring-4 focus:ring-purple-100"
+                    className="w-full resize-y rounded-xl border border-purple-100 bg-gray-50 px-4 py-3 text-sm outline-none transition focus:border-[#6D28A8] focus:bg-white focus:ring-4 focus:ring-purple-100"
                   />
                 </div>
 
@@ -1313,7 +1308,7 @@ const Products = () => {
                 <button
                   type="submit"
                   disabled={adjusting}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#5b2380] px-5 py-3.5 font-bold text-white disabled:cursor-not-allowed disabled:opacity-60"
+                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#6D28A8] px-5 py-3.5 font-bold text-white transition hover:bg-[#521C83] disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {adjusting && (
                     <Loader2 size={18} className="animate-spin" />
@@ -1332,12 +1327,12 @@ const Products = () => {
         {showDetails && selectedProduct && (
           <div className="fixed inset-0 z-[60] flex items-center justify-center bg-gray-950/60 p-3 backdrop-blur-sm">
 
-            <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-3xl bg-white shadow-2xl">
+            <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-purple-100 bg-white shadow-2xl">
 
-              <div className="flex items-center justify-between border-b border-gray-100 p-5 sm:p-6">
+              <div className="flex items-center justify-between border-b border-purple-100 p-5 sm:p-6">
 
                 <div>
-                  <h2 className="text-xl font-extrabold text-[#321047]">
+                  <h2 className="text-xl font-bold text-[#32104F]">
                     Product Details
                   </h2>
 
@@ -1348,7 +1343,7 @@ const Products = () => {
 
                 <button
                   onClick={() => setShowDetails(false)}
-                  className="rounded-xl bg-gray-100 p-2.5 text-gray-500 hover:bg-red-50 hover:text-red-600"
+                  className="rounded-xl bg-gray-100 p-2.5 text-gray-500 transition hover:bg-red-50 hover:text-red-600"
                 >
                   <X size={20} />
                 </button>
@@ -1363,16 +1358,16 @@ const Products = () => {
                     <img
                       src={selectedProduct.imageUrl}
                       alt={selectedProduct.name}
-                      className="h-20 w-20 rounded-2xl border border-gray-100 object-cover"
+                      className="h-20 w-20 shrink-0 rounded-2xl border border-gray-100 object-cover"
                     />
                   ) : (
-                    <div className="flex h-20 w-20 items-center justify-center rounded-2xl bg-purple-50 text-purple-700">
+                    <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl bg-purple-100 text-purple-700">
                       <Package size={35} />
                     </div>
                   )}
 
                   <div className="min-w-0">
-                    <h3 className="text-xl font-extrabold text-gray-900">
+                    <h3 className="break-words text-xl font-bold text-gray-900">
                       {selectedProduct.name}
                     </h3>
 
@@ -1408,13 +1403,13 @@ const Products = () => {
                   ].map(([label, value]) => (
                     <div
                       key={label}
-                      className="rounded-2xl border border-gray-100 bg-gray-50 p-4"
+                      className="rounded-xl border border-purple-100 bg-[#FAF7FC] p-4"
                     >
                       <p className="text-xs font-medium uppercase tracking-wide text-gray-400">
                         {label}
                       </p>
 
-                      <p className="mt-2 break-words text-base font-bold text-gray-900">
+                      <p className="mt-2 break-words text-base font-bold text-[#32104F]">
                         {value}
                       </p>
                     </div>
@@ -1427,7 +1422,7 @@ const Products = () => {
 
                     <button
                       onClick={() => openEdit(selectedProduct)}
-                      className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#5b2380] px-4 py-3 font-bold text-white"
+                      className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#6D28A8] px-4 py-3 font-bold text-white transition hover:bg-[#521C83]"
                     >
                       <Pencil size={17} />
                       Edit Details
@@ -1437,7 +1432,7 @@ const Products = () => {
                       onClick={() =>
                         openAdjustment(selectedProduct, "Stock Out")
                       }
-                      className="flex flex-1 items-center justify-center gap-2 rounded-xl border border-gray-200 px-4 py-3 font-bold text-gray-700"
+                      className="flex flex-1 items-center justify-center gap-2 rounded-xl border border-purple-200 bg-[#F0EAF8] px-4 py-3 font-bold text-[#6D28A8] transition hover:bg-[#E4D6F2]"
                     >
                       <RefreshCw size={17} />
                       Stock Correction
@@ -1469,21 +1464,21 @@ const SummaryCard = ({
 }) => {
   const colors = {
     purple: "bg-purple-100 text-purple-700",
-    yellow: "bg-amber-100 text-amber-700",
+    yellow: "bg-yellow-100 text-yellow-700",
     red: "bg-red-100 text-red-700",
   };
 
   return (
-    <div className="rounded-2xl border border-purple-100 bg-white p-5 shadow-sm sm:p-6">
+    <div className="rounded-2xl border border-purple-100 bg-white p-4 shadow-sm sm:p-5">
 
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-3">
 
-        <div>
-          <p className="text-sm font-semibold text-gray-500">
+        <div className="min-w-0">
+          <p className="text-xs font-semibold text-gray-500 sm:text-sm">
             {title}
           </p>
 
-          <h2 className="mt-2 text-3xl font-extrabold tracking-tight text-gray-900">
+          <h2 className="mt-2 text-2xl font-bold tracking-tight text-[#32104F] sm:text-3xl">
             {value}
           </h2>
 
@@ -1493,7 +1488,7 @@ const SummaryCard = ({
         </div>
 
         <div
-          className={`flex h-14 w-14 items-center justify-center rounded-2xl ${colors[color]}`}
+          className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl sm:h-14 sm:w-14 sm:rounded-2xl ${colors[color]}`}
         >
           {icon}
         </div>
@@ -1515,7 +1510,7 @@ const FormField = ({
   type = "text",
   required = false,
 }) => (
-  <div>
+  <div className="min-w-0">
     <label className="mb-2 block text-sm font-semibold text-gray-700">
       {label}
     </label>
@@ -1527,7 +1522,7 @@ const FormField = ({
       onChange={onChange}
       required={required}
       step={type === "number" ? "any" : undefined}
-      className="w-full rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm outline-none focus:border-purple-500 focus:bg-white focus:ring-4 focus:ring-purple-100"
+      className="w-full min-w-0 rounded-xl border border-purple-100 bg-gray-50 px-4 py-3 text-sm outline-none transition focus:border-[#6D28A8] focus:bg-white focus:ring-4 focus:ring-purple-100"
     />
   </div>
 );
