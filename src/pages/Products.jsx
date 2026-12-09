@@ -42,6 +42,28 @@ const money = (amount) =>
     maximumFractionDigits: 2,
   }).format(Number(amount || 0));
 
+const numberOrNull = (value) => {
+  if (value === null || value === undefined || value === "") {
+    return null;
+  }
+
+  const number = Number(value);
+
+  return Number.isFinite(number) ? number : null;
+};
+
+const getTimestampMillis = (value) => {
+  if (!value) return 0;
+
+  const date = value?.toDate
+    ? value.toDate()
+    : new Date(value);
+
+  return Number.isNaN(date.getTime())
+    ? 0
+    : date.getTime();
+};
+
 const getQuantity = (product) =>
   Number(product.stockQuantity ?? product.quantity ?? 0);
 
@@ -109,6 +131,9 @@ const Products = () => {
 
   const [products, setProducts] = useState([]);
 
+  // Purchase records used to retrieve buying prices.
+  const [purchases, setPurchases] = useState([]);
+
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [adjusting, setAdjusting] = useState(false);
@@ -152,6 +177,7 @@ const Products = () => {
           setError("Please sign in again to access inventory.");
           setLoading(false);
         }
+
         return;
       }
 
@@ -182,7 +208,9 @@ const Products = () => {
         }
 
         if (!["admin", "manager", "staff"].includes(role)) {
-          throw new Error("Your account does not have inventory access.");
+          throw new Error(
+            "Your account does not have inventory access."
+          );
         }
 
         if (!cancelled) {
@@ -196,6 +224,7 @@ const Products = () => {
           setError(
             getFirebaseError(err, "Unable to verify your account.")
           );
+
           setLoading(false);
         }
       }
@@ -243,12 +272,105 @@ const Products = () => {
         setError(
           getFirebaseError(err, "Unable to load products.")
         );
+
         setLoading(false);
       }
     );
 
     return () => unsubscribe();
   }, [userUid, userRole]);
+
+  // ===================================================
+  // PURCHASES FIRESTORE LISTENER
+  // ADMIN AND MANAGER ONLY
+  // ===================================================
+
+  useEffect(() => {
+    if (!userUid || !canManageProducts) {
+      setPurchases([]);
+      return;
+    }
+
+    const purchasesQuery = query(
+      collection(db, "purchases"),
+      where("businessId", "==", BUSINESS_ID)
+    );
+
+    const unsubscribe = onSnapshot(
+      purchasesQuery,
+      (snapshot) => {
+        const purchaseList = snapshot.docs.map((item) => ({
+          id: item.id,
+          ...item.data(),
+        }));
+
+        setPurchases(purchaseList);
+      },
+      (err) => {
+        setError(
+          getFirebaseError(
+            err,
+            "Unable to retrieve product buying prices."
+          )
+        );
+
+        setPurchases([]);
+      }
+    );
+
+    return () => unsubscribe();
+  }, [userUid, canManageProducts]);
+
+  // ===================================================
+  // LATEST BUYING PRICE PER PRODUCT
+  // ===================================================
+
+  const latestBuyingCosts = useMemo(() => {
+    const lookup = {};
+
+    const receivedPurchases = purchases
+      .filter(
+        (purchase) =>
+          String(purchase.status || "").toLowerCase() === "received"
+      )
+      .sort(
+        (a, b) =>
+          getTimestampMillis(
+            b.receivedAt || b.createdAt
+          ) -
+          getTimestampMillis(
+            a.receivedAt || a.createdAt
+          )
+      );
+
+    receivedPurchases.forEach((purchase) => {
+      const items = Array.isArray(purchase.items)
+        ? purchase.items
+        : [];
+
+      items.forEach((item) => {
+        const productId = item.productId;
+        const buyingPrice = numberOrNull(item.unitCost);
+
+        if (
+          productId &&
+          buyingPrice !== null &&
+          lookup[productId] === undefined
+        ) {
+          lookup[productId] = buyingPrice;
+        }
+      });
+    });
+
+    return lookup;
+  }, [purchases]);
+
+  const getProductBuyingPrice = (product) => {
+    return (
+      latestBuyingCosts[product.id] ??
+      numberOrNull(product.buyingPrice)
+    );
+  };
 
   // ===================================================
   // SUMMARY STATISTICS
@@ -303,17 +425,9 @@ const Products = () => {
   // ===================================================
 
   const productDescription = (product) => {
-    const details = [];
-
-    if (product.packSize && product.packUnit) {
-      details.push(`${product.packSize}${product.packUnit} each`);
-    }
-
-    if (product.variant) {
-      details.push(`Variant: ${product.variant}`);
-    }
-
-    return details.join(" • ");
+    return product.variant
+      ? `Variant: ${product.variant}`
+      : "";
   };
 
   // ===================================================
@@ -373,7 +487,10 @@ const Products = () => {
     setSuccess("");
 
     if (!canManageProducts) {
-      setError("Only Admin and Manager accounts can edit products.");
+      setError(
+        "Only Admin and Manager accounts can edit products."
+      );
+
       return;
     }
 
@@ -438,7 +555,9 @@ const Products = () => {
         const existingProduct = snapshot.data();
 
         if (existingProduct.businessId !== BUSINESS_ID) {
-          throw new Error("This product belongs to another business.");
+          throw new Error(
+            "This product belongs to another business."
+          );
         }
 
         transaction.update(productRef, {
@@ -495,7 +614,10 @@ const Products = () => {
     setSuccess("");
 
     if (!canManageProducts) {
-      setError("Only Admin and Manager accounts can adjust stock.");
+      setError(
+        "Only Admin and Manager accounts can adjust stock."
+      );
+
       return;
     }
 
@@ -544,7 +666,9 @@ const Products = () => {
         const product = snapshot.data();
 
         if (product.businessId !== BUSINESS_ID) {
-          throw new Error("This product belongs to another business.");
+          throw new Error(
+            "This product belongs to another business."
+          );
         }
 
         const previousQuantity = getQuantity(product);
@@ -598,7 +722,10 @@ const Products = () => {
         });
       });
 
-      setSuccess("Stock adjustment recorded successfully.");
+      setSuccess(
+        "Stock adjustment recorded successfully."
+      );
+
       setShowAdjustment(false);
       setSelectedProduct(null);
     } catch (err) {
@@ -619,6 +746,7 @@ const Products = () => {
       <div className="flex min-h-[60vh] items-center justify-center bg-[#F5F3FC]">
         <div className="flex flex-col items-center gap-3">
           <Loader2 className="h-10 w-10 animate-spin text-[#6D28A8]" />
+
           <p className="text-sm font-medium text-gray-500">
             Loading inventory...
           </p>
@@ -651,7 +779,11 @@ const Products = () => {
 
         {error && (
           <div className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-            <AlertTriangle size={19} className="mt-0.5 shrink-0" />
+            <AlertTriangle
+              size={19}
+              className="mt-0.5 shrink-0"
+            />
+
             <p className="flex-1">{error}</p>
 
             <button
@@ -665,7 +797,11 @@ const Products = () => {
 
         {success && (
           <div className="flex items-start gap-3 rounded-xl border border-green-200 bg-green-50 p-4 text-sm text-green-700">
-            <CheckCircle size={19} className="mt-0.5 shrink-0" />
+            <CheckCircle
+              size={19}
+              className="mt-0.5 shrink-0"
+            />
+
             <p className="flex-1">{success}</p>
 
             <button
@@ -808,16 +944,35 @@ const Products = () => {
           {/* TABLE */}
 
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[850px] text-left">
+            <table className="w-full min-w-[1100px] text-left">
 
               <thead className="bg-[#FAF7FC] text-xs uppercase tracking-wider text-gray-500">
                 <tr>
-                  <th className="px-6 py-4 font-bold">Product</th>
-                  <th className="px-6 py-4 font-bold">Selling Price</th>
-                  <th className="px-6 py-4 font-bold">Available Stock</th>
-                  <th className="px-6 py-4 font-bold">Reorder Level</th>
-                  <th className="px-6 py-4 font-bold">Status</th>
-                  <th className="px-6 py-4 font-bold">Actions</th>
+                  <th className="px-5 py-4 font-bold">Product</th>
+
+                  <th className="px-5 py-4 font-bold">Size</th>
+
+                  {canManageProducts && (
+                    <th className="whitespace-nowrap px-5 py-4 font-bold">
+                      Buying Price
+                    </th>
+                  )}
+
+                  <th className="whitespace-nowrap px-5 py-4 font-bold">
+                    Selling Price
+                  </th>
+
+                  <th className="whitespace-nowrap px-5 py-4 font-bold">
+                    Available Stock
+                  </th>
+
+                  <th className="whitespace-nowrap px-5 py-4 font-bold">
+                    Reorder Level
+                  </th>
+
+                  <th className="px-5 py-4 font-bold">Status</th>
+
+                  <th className="px-5 py-4 font-bold">Actions</th>
                 </tr>
               </thead>
 
@@ -825,8 +980,10 @@ const Products = () => {
 
                 {filteredProducts.length === 0 ? (
                   <tr>
-                    <td colSpan="6" className="px-5 py-16 text-center">
-
+                    <td
+                      colSpan={canManageProducts ? 8 : 7}
+                      className="px-5 py-16 text-center"
+                    >
                       <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-purple-50 text-purple-300">
                         <Package size={35} />
                       </div>
@@ -838,12 +995,15 @@ const Products = () => {
                       <p className="mt-1 text-sm text-gray-400">
                         Products registered through Purchases will appear here.
                       </p>
-
                     </td>
                   </tr>
                 ) : (
                   filteredProducts.map((product) => {
                     const status = getStockStatus(product);
+
+                    const buyingPrice = canManageProducts
+                      ? getProductBuyingPrice(product)
+                      : null;
 
                     return (
                       <tr
@@ -851,7 +1011,9 @@ const Products = () => {
                         className="bg-white transition hover:bg-purple-50/50"
                       >
 
-                        <td className="px-6 py-4">
+                        {/* PRODUCT */}
+
+                        <td className="px-5 py-4">
                           <div className="flex items-center gap-3">
 
                             {product.imageUrl ? (
@@ -884,13 +1046,43 @@ const Products = () => {
                           </div>
                         </td>
 
-                        <td className="whitespace-nowrap px-6 py-4">
+                        {/* SIZE */}
+
+                        <td className="whitespace-nowrap px-5 py-4 text-sm font-medium text-gray-600">
+                          {product.packSize !== null &&
+                          product.packSize !== undefined &&
+                          product.packSize !== ""
+                            ? `${product.packSize} ${product.packUnit || ""}`
+                            : "—"}
+                        </td>
+
+                        {/* BUYING PRICE: ADMIN AND MANAGER ONLY */}
+
+                        {canManageProducts && (
+                          <td className="whitespace-nowrap px-5 py-4">
+                            {buyingPrice !== null ? (
+                              <span className="font-bold text-gray-800">
+                                {money(buyingPrice)}
+                              </span>
+                            ) : (
+                              <span className="text-xs font-medium text-gray-400">
+                                Not recorded
+                              </span>
+                            )}
+                          </td>
+                        )}
+
+                        {/* SELLING PRICE */}
+
+                        <td className="whitespace-nowrap px-5 py-4">
                           <span className="font-bold text-gray-800">
                             {money(product.sellingPrice)}
                           </span>
                         </td>
 
-                        <td className="px-6 py-4">
+                        {/* AVAILABLE STOCK */}
+
+                        <td className="px-5 py-4">
                           <div className="flex flex-col">
                             <span className="text-base font-extrabold text-[#32104F]">
                               {getQuantity(product)}
@@ -902,11 +1094,15 @@ const Products = () => {
                           </div>
                         </td>
 
-                        <td className="px-6 py-4 text-sm font-medium text-gray-600">
+                        {/* REORDER LEVEL */}
+
+                        <td className="px-5 py-4 text-sm font-medium text-gray-600">
                           {Number(product.reorderLevel || 0)}
                         </td>
 
-                        <td className="px-6 py-4">
+                        {/* STATUS */}
+
+                        <td className="px-5 py-4">
                           <span
                             className={`inline-flex whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-bold ${status.color}`}
                           >
@@ -914,7 +1110,9 @@ const Products = () => {
                           </span>
                         </td>
 
-                        <td className="px-6 py-4">
+                        {/* ACTIONS */}
+
+                        <td className="px-5 py-4">
                           <div className="flex items-center gap-2">
 
                             <button
@@ -1314,7 +1512,9 @@ const Products = () => {
                     <Loader2 size={18} className="animate-spin" />
                   )}
 
-                  {adjusting ? "Saving..." : "Save Stock Correction"}
+                  {adjusting
+                    ? "Saving..."
+                    : "Save Stock Correction"}
                 </button>
 
               </form>
@@ -1388,18 +1588,41 @@ const Products = () => {
 
                   {[
                     ["Variant", selectedProduct.variant || "—"],
+
                     [
-                      "Pack Size",
-                      selectedProduct.packSize
-                        ? `${selectedProduct.packSize}${selectedProduct.packUnit || ""}`
+                      "Size",
+                      selectedProduct.packSize !== null &&
+                      selectedProduct.packSize !== undefined &&
+                      selectedProduct.packSize !== ""
+                        ? `${selectedProduct.packSize} ${selectedProduct.packUnit || ""}`
                         : "—",
                     ],
-                    ["Selling Price", money(selectedProduct.sellingPrice)],
+
+                    ...(canManageProducts
+                      ? [
+                          [
+                            "Buying Price",
+                            getProductBuyingPrice(selectedProduct) !== null
+                              ? money(getProductBuyingPrice(selectedProduct))
+                              : "Not recorded",
+                          ],
+                        ]
+                      : []),
+
+                    [
+                      "Selling Price",
+                      money(selectedProduct.sellingPrice),
+                    ],
+
                     [
                       "Available Stock",
                       `${getQuantity(selectedProduct)} ${selectedProduct.unit || "pieces"}`,
                     ],
-                    ["Reorder Level", selectedProduct.reorderLevel ?? 0],
+
+                    [
+                      "Reorder Level",
+                      selectedProduct.reorderLevel ?? 0,
+                    ],
                   ].map(([label, value]) => (
                     <div
                       key={label}
