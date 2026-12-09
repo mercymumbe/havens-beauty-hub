@@ -105,11 +105,13 @@ function AdminSidebar({ currentUser, onNavigate }) {
 
       {/* Branding */}
       <div className="flex h-[65px] shrink-0 items-center gap-2 border-b border-white/10 px-5">
-        <Sparkles className="h-6 w-6 text-[#E9C46A]" />
-
-        <span className="text-sm font-bold">
-          Havens Beauty Hub
-        </span>
+       
+<h2 className="text-base font-bold tracking-wide text-white">
+            HAVENS{" "}
+            <span className="text-[#D6A84F]">
+              BEAUTY HUB
+            </span>
+          </h2>
       </div>
 
       {/* Navigation */}
