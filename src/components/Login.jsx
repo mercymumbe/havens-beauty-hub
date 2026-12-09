@@ -33,6 +33,7 @@ function Login() {
         email.trim().toLowerCase(),
         password
       );
+      console.log(loggedInUser)
 
       // Redirect according to the role stored in Firestore
       switch (loggedInUser.role) {

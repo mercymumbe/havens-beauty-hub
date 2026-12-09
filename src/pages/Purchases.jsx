@@ -1138,9 +1138,6 @@ const Purchases = () => {
           <h1 className="text-2xl font-bold text-[#321047] sm:text-3xl">
             Purchases
           </h1>
-          <p className="mt-1 text-sm text-gray-500">
-            Manage supplier orders and incoming stock.
-          </p>
         </div>
 
         <button

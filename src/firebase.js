@@ -119,7 +119,44 @@ const validateActiveProfile = (profile) => {
 
 
 /* =====================================================
-   OPEN REGISTRATION
+   ACCOUNT STATUS VALIDATION
+===================================================== */
+
+const validateLoginProfile = (profile) => {
+
+  if (!profile) {
+    throw new Error(
+      "Your user profile could not be found. Please contact the administrator."
+    );
+  }
+
+  if (profile.status === "pending" && profile.active === false) {
+    throw new Error(
+      "Your registration is awaiting Admin approval. You will be able to log in once your account has been approved."
+    );
+  }
+
+  if (
+    profile.status === "disabled" ||
+    profile.active === false
+  ) {
+    throw new Error(
+      "Your account is currently disabled. Please contact the administrator."
+    );
+  }
+
+  if (!validateActiveProfile(profile)) {
+    throw new Error(
+      "Your account permissions are invalid. Please contact the administrator."
+    );
+  }
+
+  return true;
+};
+
+
+/* =====================================================
+   REGISTRATION WITH ADMIN APPROVAL
 ===================================================== */
 
 /*
@@ -130,13 +167,19 @@ const validateActiveProfile = (profile) => {
 
   Admin cannot register publicly.
 
-  New users receive:
+  NEW ACCOUNTS RECEIVE:
+
   - role: manager or staff
-  - status: active
-  - active: true
+  - status: pending
+  - active: false
   - businessId: havens-beauty-hub
 
-  No Cloud Functions or custom claims are used.
+  IMPORTANT:
+
+  - Admin must approve the account.
+  - New users are signed out after registration.
+  - Pending accounts cannot access dashboards.
+  - No Cloud Functions or custom claims are used.
 */
 
 export async function registerUser({
@@ -176,6 +219,7 @@ export async function registerUser({
   try {
 
     // STEP 1: Create Firebase Authentication account.
+
     credential = await createUserWithEmailAndPassword(
       auth,
       email.trim().toLowerCase(),
@@ -183,11 +227,13 @@ export async function registerUser({
     );
 
     // STEP 2: Save display name.
+
     await updateProfile(credential.user, {
       displayName: name.trim(),
     });
 
-    // STEP 3: Create Firestore user profile.
+    // STEP 3: Create PENDING Firestore user profile.
+
     await setDoc(
       doc(db, "users", credential.user.uid),
       {
@@ -195,16 +241,25 @@ export async function registerUser({
         email: credential.user.email,
         phone: phone?.trim() || "",
         role,
-        status: "active",
-        active: true,
+
+        // WAITING FOR ADMIN APPROVAL
+        status: "pending",
+        active: false,
+
         businessId: BUSINESS_ID,
         createdAt: serverTimestamp(),
       }
     );
 
-    // STEP 4: Registration is complete.
-    // The App.jsx authentication listener can now
-    // retrieve the completed profile.
+    // STEP 4: Sign out the newly registered user.
+
+    await signOut(auth);
+
+    // STEP 5: Return registered role.
+    // The Register.jsx page should display an
+    // approval-pending confirmation instead of
+    // redirecting to a dashboard.
+
     return role;
 
   } catch (error) {
@@ -212,14 +267,10 @@ export async function registerUser({
     console.error("Registration error:", error);
 
     /*
-      IMPORTANT:
+      If registration fails after Firebase Authentication
+      creates the account, sign out safely.
 
-      Do not delete the Firebase Authentication account
-      automatically when profile creation fails.
-
-      Sign out safely and preserve the original error.
-      This prevents automatic deletion from hiding the
-      actual Firestore registration problem.
+      Do not automatically delete the account.
     */
 
     if (
@@ -235,12 +286,13 @@ export async function registerUser({
 
 
 /* =====================================================
-   LOGIN
+   LOGIN WITH ADMIN APPROVAL CHECK
 ===================================================== */
 
 export async function loginUser(email, password) {
 
   // STEP 1: Authenticate with Firebase.
+
   const { user } = await signInWithEmailAndPassword(
     auth,
     email.trim().toLowerCase(),
@@ -250,11 +302,13 @@ export async function loginUser(email, password) {
   try {
 
     // STEP 2: Retrieve Firestore profile.
+
     const snapshot = await getDoc(
       doc(db, "users", user.uid)
     );
 
     // STEP 3: Confirm profile exists.
+
     if (!snapshot.exists()) {
       throw new Error(
         "Your Firebase account exists, but its user profile is missing. Please contact the administrator."
@@ -263,14 +317,12 @@ export async function loginUser(email, password) {
 
     const profile = snapshot.data();
 
-    // STEP 4: Validate account permissions.
-    if (!validateActiveProfile(profile)) {
-      throw new Error(
-        "Your account is inactive or its permissions are invalid. Please contact the administrator."
-      );
-    }
+    // STEP 4: Check Admin approval and account status.
 
-    // STEP 5: Return authenticated user.
+    validateLoginProfile(profile);
+
+    // STEP 5: Return approved authenticated user.
+
     return {
       id: user.uid,
       uid: user.uid,
@@ -281,7 +333,9 @@ export async function loginUser(email, password) {
 
     console.error("Login profile verification error:", error);
 
-    // Sign out only after profile verification fails.
+    // Pending, disabled or invalid accounts
+    // must not remain authenticated.
+
     await signOut(auth).catch(() => {});
 
     throw error;
@@ -381,6 +435,7 @@ export async function addProduct(data, user) {
   });
 
   // Record opening stock.
+
   if (initialStock > 0) {
 
     batch.set(
@@ -489,6 +544,7 @@ export async function recordSale(
   await runTransaction(db, async (tx) => {
 
     // Read all products before writing.
+
     const snapshots = await Promise.all(
       items.map((item) =>
         tx.get(doc(db, "products", item.productId))
@@ -534,6 +590,7 @@ export async function recordSale(
     });
 
     // Update stock and record stock movements.
+
     lines.forEach((line) => {
 
       tx.update(

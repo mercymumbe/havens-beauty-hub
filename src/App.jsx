@@ -70,13 +70,46 @@ const LoadingScreen = () => (
 );
 
 // ==========================================
+// ACCOUNT VALIDATION
+// ==========================================
+
+const validateUserProfile = (profile) => {
+  const validRole = [
+    "admin",
+    "manager",
+    "staff",
+  ].includes(profile?.role);
+
+  const accountActive =
+    profile?.active === true &&
+    profile?.status === "active";
+
+  const correctBusiness =
+    profile?.businessId === BUSINESS_ID;
+
+  return (
+    validRole &&
+    accountActive &&
+    correctBusiness
+  );
+};
+
+// ==========================================
 // DASHBOARD REDIRECTION
 // ==========================================
 
 const getDashboardPath = (user) => {
-  if (user?.role === "admin") return "/admin/dashboard";
-  if (user?.role === "manager") return "/manager/dashboard";
-  if (user?.role === "staff") return "/staff/dashboard";
+  if (user?.role === "admin") {
+    return "/admin/dashboard";
+  }
+
+  if (user?.role === "manager") {
+    return "/manager/dashboard";
+  }
+
+  if (user?.role === "staff") {
+    return "/staff/dashboard";
+  }
 
   return "/login";
 };
@@ -86,7 +119,9 @@ const getDashboardPath = (user) => {
 // ==========================================
 
 const PublicRoute = ({ currentUser, loading }) => {
-  if (loading) return <LoadingScreen />;
+  if (loading) {
+    return <LoadingScreen />;
+  }
 
   if (currentUser) {
     return (
@@ -104,8 +139,14 @@ const PublicRoute = ({ currentUser, loading }) => {
 // ROLE-BASED ROUTE PROTECTION
 // ==========================================
 
-const RoleRoute = ({ currentUser, loading, allowedRole }) => {
-  if (loading) return <LoadingScreen />;
+const RoleRoute = ({
+  currentUser,
+  loading,
+  allowedRole,
+}) => {
+  if (loading) {
+    return <LoadingScreen />;
+  }
 
   if (!currentUser) {
     return <Navigate to="/login" replace />;
@@ -130,7 +171,6 @@ const RoleRoute = ({ currentUser, loading, allowedRole }) => {
 const App = () => {
   const [currentUser, setCurrentUser] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [authError, setAuthError] = useState("");
 
   // ==========================================
   // FIREBASE AUTHENTICATION LISTENER
@@ -142,7 +182,7 @@ const App = () => {
     const wait = (ms) =>
       new Promise((resolve) => setTimeout(resolve, ms));
 
-    // Wait for the server-confirmed user profile.
+    // Wait for the server-confirmed Firestore profile.
     const fetchConfirmedProfile = async (uid) => {
       for (let attempt = 0; attempt < 10; attempt++) {
         const snapshot = await getDoc(
@@ -158,7 +198,8 @@ const App = () => {
 
         await wait(500);
 
-        // Check whether the user has signed out or switched accounts.
+        // Check whether the user has signed out
+        // or switched to another account.
         if (auth.currentUser?.uid !== uid) {
           return null;
         }
@@ -172,8 +213,6 @@ const App = () => {
       async (firebaseUser) => {
         if (!isMounted) return;
 
-        setAuthError("");
-
         // No authenticated user.
         if (!firebaseUser) {
           setCurrentUser(null);
@@ -181,12 +220,17 @@ const App = () => {
           return;
         }
 
+        // Prevent protected pages from rendering
+        // while the new account is being verified.
+        setCurrentUser(null);
+        setLoading(true);
+
         try {
           const profile = await fetchConfirmedProfile(
             firebaseUser.uid
           );
 
-          // A newer authentication event has taken over.
+          // Ignore outdated authentication events.
           if (
             !isMounted ||
             auth.currentUser?.uid !== firebaseUser.uid
@@ -194,34 +238,26 @@ const App = () => {
             return;
           }
 
+          // Profile does not exist.
           if (!profile) {
             throw new Error(
-              "Account profile not found. Please check your registration or contact the administrator."
+              "Account profile not found. Please contact the administrator."
             );
           }
 
-          const validRole = [
-            "admin",
-            "manager",
-            "staff",
-          ].includes(profile.role);
+          // ==========================================
+          // VERIFY ROLE, STATUS AND BUSINESS
+          // ==========================================
 
-          const accountActive =
-            profile.active === true &&
-            profile.status === "active";
-
-          const correctBusiness =
-            profile.businessId === BUSINESS_ID;
-
-          if (
-            !validRole ||
-            !accountActive ||
-            !correctBusiness
-          ) {
+          if (!validateUserProfile(profile)) {
             throw new Error(
-              "Your account is inactive or its permissions are invalid. Please contact your administrator."
+              "Your account is awaiting Admin approval, disabled, or has invalid permissions. Please contact the administrator."
             );
           }
+
+          // ==========================================
+          // ACCOUNT VERIFIED SUCCESSFULLY
+          // ==========================================
 
           setCurrentUser({
             ...profile,
@@ -231,6 +267,7 @@ const App = () => {
           });
 
           setLoading(false);
+
         } catch (error) {
           console.error(
             "Authentication verification error:",
@@ -244,16 +281,16 @@ const App = () => {
             return;
           }
 
-          await signOut(auth).catch(() => {});
+          // Reject pending, disabled or invalid accounts.
+          await signOut(auth).catch((signOutError) => {
+            console.error(
+              "Sign out error:",
+              signOutError
+            );
+          });
 
           if (isMounted) {
             setCurrentUser(null);
-
-            setAuthError(
-              error.message ||
-                "Unable to verify your account. Please try again."
-            );
-
             setLoading(false);
           }
         }
@@ -265,46 +302,6 @@ const App = () => {
       unsubscribe();
     };
   }, []);
-
-  // ==========================================
-  // AUTHENTICATION ERROR
-  // ==========================================
-
-  if (authError) {
-    return (
-      <main className="flex min-h-screen items-center justify-center bg-[#FAF7FC] px-5">
-        <div className="w-full max-w-md rounded-2xl bg-white p-8 text-center shadow-lg">
-
-          <h2 className="text-xl font-bold text-[#32104F]">
-            Account Verification Failed
-          </h2>
-
-          <p className="mt-3 text-sm text-gray-500">
-            {authError}
-          </p>
-
-          <button
-            onClick={() => window.location.reload()}
-            className="mt-6 rounded-lg bg-[#6D28A8] px-6 py-3 text-sm font-semibold text-white hover:bg-[#32104F]"
-          >
-            Try Again
-          </button>
-
-          <button
-            onClick={async () => {
-              await signOut(auth).catch(() => {});
-              setAuthError("");
-              setCurrentUser(null);
-            }}
-            className="mt-3 block w-full text-sm font-medium text-gray-500 hover:text-[#6D28A8]"
-          >
-            Return to Login
-          </button>
-
-        </div>
-      </main>
-    );
-  }
 
   // ==========================================
   // ROUTES
@@ -338,6 +335,7 @@ const App = () => {
           }
         >
           <Route path="/login" element={<Login />} />
+
           <Route path="/register" element={<Register />} />
         </Route>
 
@@ -557,21 +555,30 @@ const App = () => {
         <Route
           path="/admin"
           element={
-            <Navigate to="/admin/dashboard" replace />
+            <Navigate
+              to="/admin/dashboard"
+              replace
+            />
           }
         />
 
         <Route
           path="/manager"
           element={
-            <Navigate to="/manager/dashboard" replace />
+            <Navigate
+              to="/manager/dashboard"
+              replace
+            />
           }
         />
 
         <Route
           path="/staff"
           element={
-            <Navigate to="/staff/dashboard" replace />
+            <Navigate
+              to="/staff/dashboard"
+              replace
+            />
           }
         />
 
