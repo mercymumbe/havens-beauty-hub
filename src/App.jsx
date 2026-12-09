@@ -36,6 +36,7 @@ import Register from "./components/Register";
 
 import AdminDashboard from "./pages/AdminDashboard";
 import ManagerDashboard from "./pages/ManagerDashboard";
+import StaffDashboard from "./pages/StaffDashboard";
 
 // ==========================================
 // SHARED PAGES
@@ -51,22 +52,6 @@ import Purchases from "./pages/Purchases";
 import Suppliers from "./pages/Suppliers";
 import StaffManagement from "./pages/StaffManagement";
 import Profile from "./pages/Profile";
-
-// ==========================================
-// STAFF DASHBOARD
-// ==========================================
-
-const StaffDashboard = () => (
-  <main className="min-h-screen bg-[#FAF7FC] p-4 sm:p-6">
-    <h1 className="text-2xl font-bold text-[#32104F]">
-      Staff Dashboard
-    </h1>
-
-    <p className="mt-2 text-gray-500">
-      Welcome to the Havens Beauty Hub staff portal.
-    </p>
-  </main>
-);
 
 // ==========================================
 // LOADING SCREEN
