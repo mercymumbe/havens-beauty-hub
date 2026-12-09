@@ -656,10 +656,6 @@ const Products = () => {
             <h1 className="text-2xl font-extrabold tracking-tight text-[#321047] sm:text-3xl">
               Products & Inventory
             </h1>
-
-            <p className="mt-1 text-sm text-gray-500">
-              Manage products and monitor available stock.
-            </p>
           </div>
         </div>
 

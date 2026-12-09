@@ -918,17 +918,9 @@ function Sales() {
       {/* HEADER */}
       <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div>
-          <p className="mb-1 text-sm font-semibold text-[#8B65A5]">
-            Havens Beauty Hub
-          </p>
-
-          <h1 className="text-2xl font-bold text-[#321047] sm:text-3xl">
+         <h1 className="text-2xl font-bold text-[#321047] sm:text-3xl">
             Point of Sale
           </h1>
-
-          <p className="mt-1 text-sm text-gray-500">
-            Manage checkout, payments and daily sales.
-          </p>
         </div>
 
         <button
