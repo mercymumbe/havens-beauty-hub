@@ -493,17 +493,10 @@ const StaffManagement = () => {
 
       <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
         <div>
-          <p className="mb-1 text-sm font-medium text-[#8B65A5]">
-            Admin Workspace
-          </p>
 
           <h1 className="text-2xl font-bold text-gray-900">
             Staff Management
           </h1>
-
-          <p className="mt-2 text-sm text-gray-500">
-            Manage Staff and Manager accounts, registrations and access to Havens Beauty Hub.
-          </p>
         </div>
 
         <button
