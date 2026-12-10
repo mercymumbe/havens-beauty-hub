@@ -451,17 +451,6 @@ function Sales() {
         doc(collection(db, "stockMovements"))
       );
 
-      const saleItems = cart.map((item) => ({
-        productId: item.productId,
-        productName: item.name,
-        name: item.name,
-        sku: item.sku,
-        companyName: item.companyName,
-        quantity: Number(item.quantity),
-        sellingPrice: Number(item.sellingPrice),
-        lineTotal: Number(item.quantity) * Number(item.sellingPrice),
-      }));
-
       const amountPaid =
         paymentMethod === "Cash"
           ? Number(amountReceived)
@@ -525,6 +514,62 @@ function Sales() {
             });
           }
 
+          // ------------------------------------------------
+          // HISTORICAL BUYING-COST SNAPSHOT
+          // ------------------------------------------------
+
+          // Capture the product buying price at the exact time
+          // the sale is completed. This prevents future buying-price
+          // changes from altering historical profit calculations.
+
+          const saleItems = productSnapshots.map((record) => {
+            const { item, productData } = record;
+
+            const rawBuyingPrice = productData.buyingPrice;
+
+            const hasValidCost =
+              rawBuyingPrice !== null &&
+              rawBuyingPrice !== undefined &&
+              rawBuyingPrice !== "" &&
+              Number.isFinite(Number(rawBuyingPrice)) &&
+              Number(rawBuyingPrice) >= 0;
+
+            const unitCost = hasValidCost
+              ? Number(rawBuyingPrice)
+              : null;
+
+            return {
+              productId: item.productId,
+              productName: item.name,
+              name: item.name,
+              sku: item.sku,
+              companyName: item.companyName,
+
+              quantity: Number(item.quantity),
+              sellingPrice: Number(item.sellingPrice),
+              lineTotal:
+                Number(item.quantity) * Number(item.sellingPrice),
+
+              // Historical buying-cost snapshot
+              unitCost,
+
+              lineCost:
+                unitCost !== null
+                  ? unitCost * Number(item.quantity)
+                  : null,
+
+              costAvailable: unitCost !== null,
+
+              // Identifies costs that were previously estimated
+              unitCostEstimated:
+                productData.buyingPriceEstimated === true,
+            };
+          });
+
+          // ------------------------------------------------
+          // SALE DATA
+          // ------------------------------------------------
+
           const saleData = {
             businessId: BUSINESS_ID,
             receiptNumber,
@@ -557,7 +602,10 @@ function Sales() {
             createdAt: serverTimestamp(),
           };
 
-          // Deduct product stock and record stock movements.
+          // ------------------------------------------------
+          // STOCK DEDUCTION AND MOVEMENTS
+          // ------------------------------------------------
+
           productSnapshots.forEach((record, index) => {
             const {
               item,
@@ -918,7 +966,7 @@ function Sales() {
       {/* HEADER */}
       <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div>
-         <h1 className="text-2xl font-bold text-[#321047] sm:text-3xl">
+          <h1 className="text-2xl font-bold text-[#321047] sm:text-3xl">
             Point of Sale
           </h1>
         </div>
