@@ -10,7 +10,7 @@ import {
 
 import { onAuthStateChanged } from "firebase/auth";
 
-import { auth, db } from "../firebase";
+import { auth, db, getCurrentUser } from "../firebase";
 
 import { Link } from "react-router-dom";
 
@@ -79,25 +79,49 @@ function StaffDashboard() {
   useEffect(() => {
     let unsubscribeSales = null;
     let unsubscribeProducts = null;
+    let isMounted = true;
 
     let salesLoaded = false;
     let productsLoaded = false;
 
-    const unsubscribeAuth = onAuthStateChanged(auth, (user) => {
+    const unsubscribeAuth = onAuthStateChanged(auth, async (user) => {
       if (unsubscribeSales) unsubscribeSales();
       if (unsubscribeProducts) unsubscribeProducts();
 
       unsubscribeSales = null;
       unsubscribeProducts = null;
 
+      salesLoaded = false;
+      productsLoaded = false;
+
       if (!user) {
         setError("Please log in to access your dashboard.");
         setLoading(false);
+        setStaffName("Staff");
+        setSales([]);
+        setProducts([]);
         return;
       }
 
       setLoading(true);
       setError("");
+
+      // Load the logged-in staff member's profile.
+      try {
+        const profile = await getCurrentUser();
+
+        if (!isMounted) return;
+
+        setStaffName(profile?.name || "Staff");
+      } catch (err) {
+        console.error("Staff profile error:", err);
+
+        if (isMounted) {
+          setStaffName("Staff");
+        }
+      }
+
+      if (!isMounted) return;
 
       const finishLoading = () => {
         if (salesLoaded && productsLoaded) {
@@ -115,6 +139,8 @@ function StaffDashboard() {
       unsubscribeSales = onSnapshot(
         salesQuery,
         (snapshot) => {
+          if (!isMounted) return;
+
           setSales(
             snapshot.docs.map((document) => ({
               id: document.id,
@@ -127,9 +153,13 @@ function StaffDashboard() {
         },
         (err) => {
           console.error("Staff sales error:", err);
+
+          if (!isMounted) return;
+
           setError(
             "Unable to load your sales records. Please refresh the page."
           );
+
           salesLoaded = true;
           finishLoading();
         }
@@ -144,6 +174,8 @@ function StaffDashboard() {
       unsubscribeProducts = onSnapshot(
         productsQuery,
         (snapshot) => {
+          if (!isMounted) return;
+
           setProducts(
             snapshot.docs.map((document) => ({
               id: document.id,
@@ -156,9 +188,13 @@ function StaffDashboard() {
         },
         (err) => {
           console.error("Staff products error:", err);
+
+          if (!isMounted) return;
+
           setError(
             "Unable to load inventory information. Please refresh the page."
           );
+
           productsLoaded = true;
           finishLoading();
         }
@@ -166,6 +202,8 @@ function StaffDashboard() {
     });
 
     return () => {
+      isMounted = false;
+
       unsubscribeAuth();
 
       if (unsubscribeSales) unsubscribeSales();
@@ -278,6 +316,7 @@ function StaffDashboard() {
             size={38}
             className="mx-auto animate-spin text-[#6D28A8]"
           />
+
           <p className="mt-3 text-sm text-gray-500">
             Loading staff dashboard...
           </p>
@@ -291,17 +330,16 @@ function StaffDashboard() {
 
       {/* Header */}
       <div className="mb-7 flex flex-wrap items-center justify-between gap-4">
-        <div>
+        <div className="min-w-0">
           <h1 className="text-2xl font-bold text-[#32104F] md:text-3xl">
-            Staff Dashboard
+            Welcome, {staffName}
           </h1>
-
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:gap-3">
           <Link
             to="/staff/profile"
-            className="flex items-center gap-2 rounded-xl border border-purple-100 bg-white px-4 py-3 text-sm font-semibold text-[#32104F] shadow-sm hover:bg-purple-50"
+            className="flex min-h-11 items-center justify-center gap-2 rounded-xl border border-purple-100 bg-white px-4 py-3 text-sm font-semibold text-[#32104F] shadow-sm hover:bg-purple-50"
           >
             <UserCircle size={18} />
             My Profile
@@ -309,7 +347,7 @@ function StaffDashboard() {
 
           <Link
             to="/staff/sales"
-            className="flex items-center gap-2 rounded-xl bg-[#6D28A8] px-4 py-3 text-sm font-semibold text-white hover:bg-[#521C83]"
+            className="flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[#6D28A8] px-4 py-3 text-sm font-semibold text-white hover:bg-[#521C83]"
           >
             <Plus size={18} />
             Record Sale
@@ -383,6 +421,7 @@ function StaffDashboard() {
                 <h3 className="font-bold text-[#32104F]">
                   Sales
                 </h3>
+
                 <p className="mt-1 text-xs text-gray-400">
                   Record customer transactions
                 </p>
@@ -408,6 +447,7 @@ function StaffDashboard() {
                 <h3 className="font-bold text-[#32104F]">
                   Products
                 </h3>
+
                 <p className="mt-1 text-xs text-gray-400">
                   Check product availability
                 </p>
@@ -433,6 +473,7 @@ function StaffDashboard() {
                 <h3 className="font-bold text-[#32104F]">
                   My Profile
                 </h3>
+
                 <p className="mt-1 text-xs text-gray-400">
                   View your account information
                 </p>

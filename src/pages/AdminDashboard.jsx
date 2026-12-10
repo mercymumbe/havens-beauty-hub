@@ -8,7 +8,12 @@ import {
   where,
 } from "firebase/firestore";
 
-import { db, BUSINESS_ID } from "../firebase";
+import {
+  db,
+  BUSINESS_ID,
+  getCurrentUser,
+} from "../firebase";
+
 import { Link } from "react-router-dom";
 
 import {
@@ -150,6 +155,42 @@ const getAccountStatus = (user) => {
 // ==========================================
 
 function AdminDashboard() {
+
+  // ==========================================
+  // LOGGED-IN ADMINISTRATOR
+  // ==========================================
+
+  const [currentUser, setCurrentUser] = useState(null);
+
+  useEffect(() => {
+    let isMounted = true;
+
+    const loadCurrentUser = async () => {
+      try {
+        const user = await getCurrentUser();
+
+        if (isMounted) {
+          setCurrentUser(user);
+        }
+      } catch (error) {
+        console.error(
+          "Unable to load administrator profile:",
+          error
+        );
+      }
+    };
+
+    loadCurrentUser();
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  // ==========================================
+  // DASHBOARD STATES
+  // ==========================================
+
   const [sales, setSales] = useState([]);
   const [products, setProducts] = useState([]);
   const [purchases, setPurchases] = useState([]);
@@ -200,13 +241,11 @@ function AdminDashboard() {
     ];
 
     let completed = 0;
-    let hasFinished = false;
 
     const finishLoading = () => {
       completed += 1;
 
       if (completed === collections.length) {
-        hasFinished = true;
         setLoading(false);
       }
     };
@@ -701,15 +740,15 @@ function AdminDashboard() {
     <div className="min-h-screen w-full min-w-0 overflow-x-hidden bg-[#F5F3FC] p-4 md:p-6 lg:p-8">
 
       {/* ==================================
-          HEADER
+          PERSONALIZED ADMIN HEADER
       ================================== */}
 
       <div className="mb-7 flex flex-wrap items-center justify-between gap-4">
         <div className="min-w-0">
-        
           <h1 className="text-2xl font-bold text-[#32104F] md:text-3xl">
-            Admin Dashboard
+            Welcome, {currentUser?.name || "Administrator"}
           </h1>
+
         </div>
 
         <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:gap-3">
@@ -718,7 +757,9 @@ function AdminDashboard() {
             className="flex min-h-11 items-center justify-center gap-2 rounded-xl border border-purple-100 bg-white px-4 py-3 text-xs font-semibold text-[#32104F] shadow-sm hover:bg-purple-50 sm:text-sm"
           >
             <Users size={17} />
+
             Manage Accounts
+
             {dashboardData.pendingAccounts.length > 0 && (
               <span className="rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-bold text-red-700">
                 {dashboardData.pendingAccounts.length}
@@ -761,9 +802,6 @@ function AdminDashboard() {
             Business Overview
           </h2>
 
-          <p className="mt-1 text-xs text-gray-400">
-            Key business figures and account statistics.
-          </p>
         </div>
 
         <div className="grid grid-cols-1 gap-4 min-[420px]:grid-cols-2 xl:grid-cols-4">
