@@ -8,7 +8,7 @@ import {
   where,
 } from "firebase/firestore";
 
-import { db } from "../firebase";
+import { db, getCurrentUser } from "../firebase";
 import { Link } from "react-router-dom";
 
 import {
@@ -112,6 +112,9 @@ const formatDate = (value) => {
 };
 
 function ManagerDashboard() {
+  // Logged-in manager profile
+  const [currentUser, setCurrentUser] = useState(null);
+
   const [sales, setSales] = useState([]);
   const [products, setProducts] = useState([]);
   const [purchases, setPurchases] = useState([]);
@@ -121,6 +124,30 @@ function ManagerDashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
+  // Get the currently logged-in manager
+  useEffect(() => {
+    let isMounted = true;
+
+    const loadCurrentUser = async () => {
+      try {
+        const user = await getCurrentUser();
+
+        if (isMounted) {
+          setCurrentUser(user);
+        }
+      } catch (err) {
+        console.error("Unable to load manager profile:", err);
+      }
+    };
+
+    loadCurrentUser();
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  // Listen to dashboard information
   useEffect(() => {
     let completed = 0;
 
@@ -422,12 +449,20 @@ function ManagerDashboard() {
   return (
     <div className="min-h-screen w-full min-w-0 overflow-x-hidden bg-[#F5F3FC] p-4 md:p-6 lg:p-8">
 
-      {/* Dashboard Header */}
+      {/* Personalized Dashboard Header */}
       <div className="mb-7 flex flex-wrap items-center justify-between gap-4">
         <div className="min-w-0">
           <h1 className="text-2xl font-bold text-[#32104F] md:text-3xl">
-            Manager Dashboard
+            Welcome, {currentUser?.name || "Manager"}! 👋
           </h1>
+
+          <p className="mt-2 text-sm text-gray-500">
+            Welcome back to Havens Beauty Hub. Here's your store overview.
+          </p>
+
+          <p className="mt-1 text-xs font-medium text-[#6D28A8]">
+            Manager Dashboard
+          </p>
         </div>
 
         <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:gap-3">
