@@ -19,13 +19,13 @@ function Navbar() {
 
         {/* Logo */}
         <a href="#home" className="flex items-center gap-2">
-          <span className="rounded-lg bg-[#32104F] p-2 text-[#D6A84F]">
-            <Sparkles size={20} />
-          </span>
 
-          <span className="text-sm font-bold tracking-wide text-[#32104F]">
-            HAVENS BEAUTY HUB
+          <h2 className="text-base font-bold tracking-wide text-purple-900">
+          HAVENS{" "}
+          <span className="text-[#D6A84F]">
+            BEAUTY HUB
           </span>
+        </h2>
         </a>
 
         {/* Desktop Navigation */}
