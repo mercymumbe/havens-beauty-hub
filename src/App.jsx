@@ -46,13 +46,12 @@ import Products from "./pages/Products";
 import StockMovements from "./pages/StockMovements";
 import Sales from "./pages/Sales";
 import DailySales from "./pages/DailySales";
-import ProfitAnalysis from "./pages/ProfitAnalysis";
+import Reports from "./pages/Reports";
 import Settings from "./pages/Settings";
 import Purchases from "./pages/Purchases";
 import Suppliers from "./pages/Suppliers";
 import StaffManagement from "./pages/StaffManagement";
 import Profile from "./pages/Profile";
-
 
 // ==========================================
 // LOADING SCREEN
@@ -380,8 +379,8 @@ const App = () => {
             />
 
             <Route
-              path="/admin/profit-analysis"
-              element={<ProfitAnalysis />}
+              path="/admin/reports"
+              element={<Reports />}
             />
 
             <Route
@@ -408,7 +407,6 @@ const App = () => {
               path="/admin/profile"
               element={<Profile />}
             />
-
 
           </Route>
         </Route>
@@ -454,8 +452,8 @@ const App = () => {
             />
 
             <Route
-              path="/manager/profit-analysis"
-              element={<ProfitAnalysis />}
+              path="/manager/reports"
+              element={<Reports />}
             />
 
             <Route
@@ -525,7 +523,6 @@ const App = () => {
               path="/staff/profile"
               element={<Profile />}
             />
-
 
           </Route>
         </Route>
