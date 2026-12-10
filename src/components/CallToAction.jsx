@@ -1,7 +1,6 @@
 
 import {
   ArrowRight,
-  Sparkles,
   Phone,
   Mail,
 } from "lucide-react";
@@ -10,11 +9,6 @@ function CallToAction() {
   return (
     <section className="px-5 py-16 lg:px-8 lg:py-20">
       <div className="mx-auto max-w-7xl overflow-hidden rounded-2xl bg-[#32104F] px-6 py-14 text-center shadow-lg sm:px-12 lg:py-16">
-
-        {/* Decorative Icon */}
-        <div className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-full bg-white/10 text-[#D6A84F]">
-          <Sparkles size={28} />
-        </div>
 
         {/* Heading */}
         <p className="text-xs font-semibold uppercase tracking-[0.25em] text-[#D6A84F]">

@@ -1,10 +1,8 @@
 
 import {
-  Sparkles,
   Phone,
   Mail,
   MapPin,
-  ArrowUp,
 } from "lucide-react";
 
 function Footer() {
@@ -18,9 +16,7 @@ function Footer() {
           {/* Brand Section */}
           <div>
             <div className="flex items-center gap-2">
-              <div className="rounded-lg bg-[#D6A84F] p-2 text-[#32104F]">
-                <Sparkles size={22} />
-              </div>
+    
 
               <h2 className="text-lg font-bold tracking-wide">
                 HAVENS <span className="text-[#D6A84F]">BEAUTY HUB</span>

@@ -104,9 +104,14 @@ function DashboardPreview() {
             {/* Dashboard Sidebar */}
             <aside className="hidden bg-[#32104F] p-4 text-white md:block">
 
-              <h3 className="mb-8 text-xs font-bold tracking-wide text-[#D6A84F]">
-                ✦ HAVENS BEAUTY HUB
-              </h3>
+             <div className="min-w-0">
+          <h2 className="text-base font-bold tracking-wide text-white">
+            HAVENS{" "}
+            <span className="text-[#D6A84F]">
+              BEAUTY HUB
+            </span>
+          </h2>
+        </div>
 
               <div className="space-y-2">
 
