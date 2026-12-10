@@ -53,6 +53,7 @@ import Suppliers from "./pages/Suppliers";
 import StaffManagement from "./pages/StaffManagement";
 import Profile from "./pages/Profile";
 
+
 // ==========================================
 // LOADING SCREEN
 // ==========================================
@@ -251,7 +252,7 @@ const App = () => {
 
           if (!validateUserProfile(profile)) {
             throw new Error(
-              "Your account is awaiting Admin approval, disabled, or has invalid permissions. Please contact the administrator."
+              "Your account is not active or has invalid permissions. Please contact the administrator."
             );
           }
 
@@ -281,7 +282,7 @@ const App = () => {
             return;
           }
 
-          // Reject pending, disabled or invalid accounts.
+          // Reject invalid or disabled accounts.
           await signOut(auth).catch((signOutError) => {
             console.error(
               "Sign out error:",
@@ -335,7 +336,6 @@ const App = () => {
           }
         >
           <Route path="/login" element={<Login />} />
-
           <Route path="/register" element={<Register />} />
         </Route>
 
@@ -408,6 +408,7 @@ const App = () => {
               path="/admin/profile"
               element={<Profile />}
             />
+
 
           </Route>
         </Route>
@@ -524,6 +525,7 @@ const App = () => {
               path="/staff/profile"
               element={<Profile />}
             />
+
 
           </Route>
         </Route>

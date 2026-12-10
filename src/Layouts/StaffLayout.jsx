@@ -1,6 +1,7 @@
 
 import { Outlet } from "react-router-dom";
 import StaffSidebar from "../components/StaffSidebar";
+import AIChatWidget from "../components/AIChatWidget";
 
 const StaffLayout = ({ currentUser }) => {
   return (
@@ -13,6 +14,9 @@ const StaffLayout = ({ currentUser }) => {
           <Outlet />
         </div>
       </main>
+
+      {/* Floating AI Assistant */}
+      <AIChatWidget />
     </div>
   );
 };

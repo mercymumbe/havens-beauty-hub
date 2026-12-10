@@ -1,6 +1,7 @@
 
 import { Outlet } from "react-router-dom";
 import AdminSidebar from "../components/AdminSidebar";
+import AIChatWidget from "../components/AIChatWidget";
 
 function AdminLayout() {
   return (
@@ -15,6 +16,9 @@ function AdminLayout() {
           <Outlet />
         </div>
       </main>
+
+      {/* Floating AI Assistant */}
+      <AIChatWidget />
 
     </div>
   );
