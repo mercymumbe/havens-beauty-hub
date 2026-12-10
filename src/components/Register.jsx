@@ -4,7 +4,6 @@ import { Link } from "react-router-dom";
 import { registerUser, authMessage } from "../firebase";
 
 import {
-  Sparkles,
   User,
   Mail,
   Phone,
@@ -149,13 +148,13 @@ function Register() {
       {/* LOGO */}
       <div className="mx-auto mb-8 max-w-md text-center sm:mb-10">
         <Link to="/" className="inline-block">
-          <div className="mb-3 inline-block rounded-xl bg-[#32104F] p-3 text-[#D6A84F]">
-            <Sparkles size={30} />
-          </div>
 
-          <h1 className="text-xl font-bold tracking-wide text-[#32104F]">
-            HAVENS BEAUTY HUB
-          </h1>
+          <h2 className="text-base font-bold tracking-wide text-purple-900">
+            HAVENS{" "}
+            <span className="text-[#D6A84F]">
+              BEAUTY HUB
+            </span>
+          </h2>
         </Link>
       </div>
 

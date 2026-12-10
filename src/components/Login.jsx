@@ -6,7 +6,6 @@ import {
   EyeOff,
   Mail,
   LockKeyhole,
-  Sparkles,
   Loader2,
 } from "lucide-react";
 
@@ -83,13 +82,13 @@ function Login() {
 
         {/* Branding */}
         <div className="text-center mb-8">
-          <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-[#32104F] shadow-lg">
-            <Sparkles size={32} className="text-[#D6A84F]" />
-          </div>
 
-          <h1 className="text-2xl sm:text-3xl font-bold text-[#32104F]">
-            HAVENS BEAUTY HUB
-          </h1>
+          <h2 className="text-base font-bold tracking-wide text-purple-900">
+            HAVENS{" "}
+            <span className="text-[#D6A84F]">
+              BEAUTY HUB
+            </span>
+          </h2>
 
           <p className="mt-2 text-sm text-gray-500">
             Stock and Inventory Management System
