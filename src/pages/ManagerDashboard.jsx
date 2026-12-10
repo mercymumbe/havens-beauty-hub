@@ -453,16 +453,9 @@ function ManagerDashboard() {
       <div className="mb-7 flex flex-wrap items-center justify-between gap-4">
         <div className="min-w-0">
           <h1 className="text-2xl font-bold text-[#32104F] md:text-3xl">
-            Welcome, {currentUser?.name || "Manager"}! 👋
+            Welcome, {currentUser?.name || "Manager"}
           </h1>
 
-          <p className="mt-2 text-sm text-gray-500">
-            Welcome back to Havens Beauty Hub. Here's your store overview.
-          </p>
-
-          <p className="mt-1 text-xs font-medium text-[#6D28A8]">
-            Manager Dashboard
-          </p>
         </div>
 
         <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:gap-3">
