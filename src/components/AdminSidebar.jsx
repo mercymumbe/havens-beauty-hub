@@ -4,16 +4,14 @@ import { signOut } from "firebase/auth";
 import { auth } from "../firebase";
 
 import {
-  Sparkles,
   LayoutDashboard,
   Package,
   ClipboardList,
   ShoppingCart,
-  CalendarDays,
-  ChartNoAxesCombined,
   ShoppingBag,
   Truck,
   FileBarChart,
+  Receipt,
   Users,
   Settings,
   UserRound,
@@ -51,14 +49,9 @@ const menuItems = [
     icon: ShoppingCart,
   },
   {
-    name: "Daily Sales",
-    path: "/admin/daily-sales",
-    icon: CalendarDays,
-  },
-  {
-    name: "Profit Analysis",
-    path: "/admin/profit-analysis",
-    icon: ChartNoAxesCombined,
+    name: "Expenses",
+    path: "/admin/expenses",
+    icon: Receipt,
   },
   {
     name: "Reports",
@@ -105,13 +98,12 @@ function AdminSidebar({ currentUser, onNavigate }) {
 
       {/* Branding */}
       <div className="flex h-[65px] shrink-0 items-center gap-2 border-b border-white/10 px-5">
-       
-<h2 className="text-base font-bold tracking-wide text-white">
-            HAVENS{" "}
-            <span className="text-[#D6A84F]">
-              BEAUTY HUB
-            </span>
-          </h2>
+        <h2 className="text-base font-bold tracking-wide text-white">
+          HAVENS{" "}
+          <span className="text-[#D6A84F]">
+            BEAUTY HUB
+          </span>
+        </h2>
       </div>
 
       {/* Navigation */}

@@ -9,13 +9,14 @@ import {
   Package,
   ClipboardList,
   ShoppingCart,
-  ChartNoAxesCombined,
   ShoppingBag,
   Truck,
   UserRound,
+  Users,
+  FileBarChart,
+  Receipt,
   Menu,
   X,
-  LogOut,
 } from "lucide-react";
 
 const menuItems = [
@@ -23,6 +24,11 @@ const menuItems = [
     name: "Dashboard",
     path: "/manager/dashboard",
     icon: LayoutDashboard,
+  },
+  {
+    name: "Staff Management",
+    path: "/manager/staff",
+    icon: Users,
   },
   {
     name: "Suppliers",
@@ -50,9 +56,14 @@ const menuItems = [
     icon: ClipboardList,
   },
   {
-    name: "Profit Analysis",
-    path: "/manager/profit-analysis",
-    icon: ChartNoAxesCombined,
+    name: "Expenses",
+    path: "/manager/expenses",
+    icon: Receipt,
+  },
+  {
+    name: "Reports",
+    path: "/manager/reports",
+    icon: FileBarChart,
   },
   {
     name: "Profile",
@@ -90,13 +101,8 @@ function ManagerSidebar({ currentUser, onNavigate }) {
 
   return (
     <>
-      {/* =====================================
-          MOBILE AND TABLET HEADER
-      ===================================== */}
-
+      {/* MOBILE AND TABLET HEADER */}
       <header className="fixed left-0 top-0 z-40 flex h-16 w-full items-center justify-between bg-[#321047] px-4 shadow-md lg:hidden">
-
-        {/* Brand */}
         <div className="min-w-0">
           <h2 className="text-base font-bold tracking-wide text-white">
             HAVENS{" "}
@@ -110,7 +116,6 @@ function ManagerSidebar({ currentUser, onNavigate }) {
           </p>
         </div>
 
-        {/* Menu toggle */}
         <button
           type="button"
           onClick={() => setMobileOpen(!mobileOpen)}
@@ -125,10 +130,7 @@ function ManagerSidebar({ currentUser, onNavigate }) {
         </button>
       </header>
 
-      {/* =====================================
-          MOBILE OVERLAY
-      ===================================== */}
-
+      {/* MOBILE OVERLAY */}
       {mobileOpen && (
         <div
           className="fixed inset-0 z-40 bg-black/50 backdrop-blur-[2px] lg:hidden"
@@ -136,26 +138,19 @@ function ManagerSidebar({ currentUser, onNavigate }) {
         />
       )}
 
-      {/* =====================================
-          SIDEBAR
-      ===================================== */}
-
+      {/* SIDEBAR */}
       <aside
-         className={`
-    fixed left-0 top-0 z-50
-    flex h-screen w-[245px] flex-col
-    bg-[#321047] text-white shadow-xl
-    ${mobileOpen ? "translate-x-0" : "-translate-x-full"}
-    lg:translate-x-0
-  `}
+        className={`
+          fixed left-0 top-0 z-50
+          flex h-screen w-[245px] flex-col
+          bg-[#321047] text-white shadow-xl
+          transition-transform duration-300
+          ${mobileOpen ? "translate-x-0" : "-translate-x-full"}
+          lg:translate-x-0
+        `}
       >
-
-        {/* =====================================
-            BRANDING
-        ===================================== */}
-
+        {/* BRANDING */}
         <div className="flex h-20 shrink-0 items-center justify-between border-b border-white/10 px-5">
-
           <div className="min-w-0">
             <h2 className="text-lg font-bold tracking-wide">
               HAVENS{" "}
@@ -165,7 +160,6 @@ function ManagerSidebar({ currentUser, onNavigate }) {
             </h2>
           </div>
 
-          {/* Close button on mobile/tablet */}
           <button
             type="button"
             onClick={closeSidebar}
@@ -176,13 +170,8 @@ function ManagerSidebar({ currentUser, onNavigate }) {
           </button>
         </div>
 
-        {/* =====================================
-            NAVIGATION
-        ===================================== */}
-
+        {/* NAVIGATION */}
         <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-5">
-
-
           {menuItems.map((item) => {
             const Icon = item.icon;
 
@@ -205,17 +194,11 @@ function ManagerSidebar({ currentUser, onNavigate }) {
               </NavLink>
             );
           })}
-
         </nav>
 
-        {/* =====================================
-            MANAGER PROFILE AND LOGOUT
-        ===================================== */}
-
+        {/* MANAGER PROFILE AND LOGOUT */}
         <div className="shrink-0 border-t border-white/10 p-4">
-
           <div className="mb-4 flex items-center gap-3">
-
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#E9C46A] text-sm font-bold text-[#321047]">
               {managerName.charAt(0).toUpperCase()}
             </div>
@@ -229,7 +212,6 @@ function ManagerSidebar({ currentUser, onNavigate }) {
                 Manager
               </p>
             </div>
-
           </div>
 
           <button
@@ -239,9 +221,7 @@ function ManagerSidebar({ currentUser, onNavigate }) {
           >
             Log Out
           </button>
-
         </div>
-
       </aside>
     </>
   );
