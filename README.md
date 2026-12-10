@@ -183,16 +183,16 @@ Users must also have an active account associated with the correct business.
 Administrator accounts are provisioned securely. Manager and Staff registration follows the registration policy configured for the application and must remain consistent with the Firestore security rules.
 
 ## Project Structure
-![image of project structure](images/)
+![image of project structure](public/projectStructure.png)
 
 
 ## Deploy to versel
 
 ## Screenhorts
-![Landing page screenshot]()
-![admindashboard sreenshot]()
-![managersdashboard screenshot]()
-![Staffdashboard screenshot]()
+![Landing page screenshot](public/landingpage.png)
+![admindashboard sreenshot](public/admindashboard.png)
+![managersdashboard screenshot](public/managerdashboard.png)
+![Staffdashboard screenshot](public/staffdashboard.png)
 
 ## Author
 Mercy Mutua, Zindua School, Frontent Capstone. 
