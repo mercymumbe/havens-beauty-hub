@@ -12,7 +12,6 @@ import {
   ShoppingBag,
   Truck,
   UserRound,
-  Users,
   FileBarChart,
   Receipt,
   Menu,
@@ -61,11 +60,7 @@ const menuItems = [
     path: "/manager/reports",
     icon: FileBarChart,
   },
-  {
-    name: "Staff Management",
-    path: "/manager/staff",
-    icon: Users,
-  },
+
   {
     name: "Profile",
     path: "/manager/profile",
