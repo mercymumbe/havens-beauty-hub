@@ -1,5 +1,4 @@
 
-import { Sparkles } from "lucide-react";
 
 export default function HeroSection() {
   return (
@@ -8,7 +7,7 @@ export default function HeroSection() {
         <div className="overflow-hidden rounded-3xl bg-[#F0E6F7] p-6 sm:p-10 lg:p-12">
           <div className="max-w-3xl">
             <span className="inline-flex items-center gap-2 rounded-full bg-white px-4 py-2 text-[10px] font-semibold uppercase tracking-widest text-[#6D28A8]">
-              <Sparkles size={13} />
+              
               Smart Beauty Business Management
             </span>
 
