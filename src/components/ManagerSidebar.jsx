@@ -25,11 +25,7 @@ const menuItems = [
     path: "/manager/dashboard",
     icon: LayoutDashboard,
   },
-  {
-    name: "Staff Management",
-    path: "/manager/staff",
-    icon: Users,
-  },
+  
   {
     name: "Suppliers",
     path: "/manager/suppliers",
@@ -64,6 +60,11 @@ const menuItems = [
     name: "Reports",
     path: "/manager/reports",
     icon: FileBarChart,
+  },
+  {
+    name: "Staff Management",
+    path: "/manager/staff",
+    icon: Users,
   },
   {
     name: "Profile",
