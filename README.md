@@ -2,7 +2,7 @@
 A web-based stock and inventory management system designed to help Havens Beauty Hub manage products, monitor stock levels, record sales, track purchases, manage expenses, and generate business reports.
 The system provides separate workspaces for Administrators, Managers, and Staff members, with role-based access control to protect business information and operations.
 
-livesite:
+livelink:https://havens-beauty-hub.vercel.app/
 
 ## . Project Overview
 Havens Beauty Hub Stock and Inventory Management System is built to simplify daily business operations by providing a centralized platform for managing inventory and tracking business activities.
