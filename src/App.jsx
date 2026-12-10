@@ -51,6 +51,7 @@ import Settings from "./pages/Settings";
 import Purchases from "./pages/Purchases";
 import Suppliers from "./pages/Suppliers";
 import StaffManagement from "./pages/StaffManagement";
+import Expenses from "./pages/Expenses";
 import Profile from "./pages/Profile";
 
 // ==========================================
@@ -384,6 +385,11 @@ const App = () => {
             />
 
             <Route
+              path="/admin/expenses"
+              element={<Expenses />}
+            />
+
+            <Route
               path="/admin/purchases"
               element={<Purchases />}
             />
@@ -457,6 +463,11 @@ const App = () => {
             />
 
             <Route
+              path="/manager/expenses"
+              element={<Expenses />}
+            />
+
+            <Route
               path="/manager/purchases"
               element={<Purchases />}
             />
@@ -466,10 +477,7 @@ const App = () => {
               element={<Suppliers />}
             />
 
-            <Route
-              path="/manager/staff-management"
-              element={<StaffManagement />}
-            />
+      
 
             <Route
               path="/manager/settings"
